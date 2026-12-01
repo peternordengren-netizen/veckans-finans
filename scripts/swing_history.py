@@ -53,6 +53,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import bbrekyl  # noqa: E402
 import events  # noqa: E402
+import insider_sell  # noqa: E402
 import vcp  # noqa: E402
 import levels  # noqa: E402
 import pullback  # noqa: E402
@@ -61,7 +62,7 @@ from bollinger import bands, position  # noqa: E402
 from prices import INDEX_TICKER  # noqa: E402
 from signals import yahoo_bars  # noqa: E402
 from swing import LABELS, SWING_DIR, THRESHOLDS, latest_reports, reaction_day, report_label, series, technical_labels  # noqa: E402
-from validate import listed, load_instruments  # noqa: E402
+from validate import DATA_DIR, listed, load_instruments  # noqa: E402
 
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 TEST_DAYS = 252
@@ -211,8 +212,9 @@ def vcp_history(bars: dict, instruments: dict) -> dict:
 
 
 def build(bars: dict, instruments: dict, today: date, results_dir: Path | None = None,
-          records: dict[str, dict] | None = None) -> dict:
-    """records = rekordnivåerna per bolag (peaks.load_records), för A-läget i Pullback i trend."""
+          records: dict[str, dict] | None = None, insider_rows: list[dict] | None = None) -> dict:
+    """records = rekordnivåerna per bolag (peaks.load_records), för A-läget i Pullback i trend. insider_rows =
+    insynsregistrets rader (insider_sell.load_rows), för Insynsförsäljning utan dålig nyhet."""
     idx = {b.day: b.adj_close for b in bars.get(INDEX_TICKER, [])}
     days = sorted(idx)
     end_i = len(days) - 1 - max(HORIZONS)
@@ -381,6 +383,9 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
         # Händelser i sektorn (scripts/events.py): kollegornas rörelse efter en stor rörelse, grov jämförelse utan
         # nyhetsdata.
         "events": events.history(bars, instruments),
+        # Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py): kursen mot index efter 1, 3, 5 och 20 dagar,
+        # med och utan stort fall i nyhetsfönstret, grov jämförelse.
+        "insider": insider_sell.history(bars, instruments, insider_rows or []),
         # Rekyl efter Bollingerutbrott: hur ofta 2R nåddes före stoppet (rekylens lägsta low) och tvärtom.
         "bbrekyl": {
             "thresholds": {**pullback.THRESHOLDS, **bbrekyl.THRESHOLDS},
@@ -416,7 +421,9 @@ def main(argv: list[str] | None = None) -> int:
         bars = yahoo_bars([*tickers, INDEX_TICKER], today - timedelta(days=FETCH_DAYS), today - timedelta(days=1))
     import peaks
 
-    data = build(bars, instruments, today, records=peaks.load_records())
+    rows = insider_sell.load_rows([DATA_DIR / "raw", DATA_DIR / "morning" / "raw"],
+                                  today - timedelta(days=365 * insider_sell.HISTORY_YEARS + 30), today)
+    data = build(bars, instruments, today, records=peaks.load_records(), insider_rows=rows)
     out = SWING_DIR / "history.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

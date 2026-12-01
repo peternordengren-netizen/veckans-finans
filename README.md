@@ -812,6 +812,33 @@ högst 60 dagar, och når en dag både stoppet och målet räknas stoppet. Dessu
 och 60 handelsdagar från signaldagens stängning. Dagens bevakningslista används, så bolag som avnoterats saknas
 (överlevnadsbias), och RS jämförs bara mot listan. Utan courtage, spread och glidning.
 
+#### Strategin "Insynsförsäljning utan dålig nyhet" (`scripts/insider_sell.py`, `data/insider/cases.json`)
+
+Ett val under Strategi i rullistan i Swing (bolagen markeras och en lista över fallen visas), ett larm i notisen 09:20
+och en historik. Beskriver vad som hänt, inga uppmaningar.
+
+a) **Fall:** en insynsperson har avyttrat aktier för minst 2 Mkr (per person och publiceringsdag, ur FI:s
+   insynsregister), och kursen gick minst 2 procentenheter sämre än OMX Stockholm PI från publiceringen till dagen
+   efter (stängningen närmast före publiceringen, samma dag om den skedde efter 17:30, till stängningen första
+   handelsdagen efter publiceringsdagen). Uteslutna: aktieprogram, korrigeringar, status annan än Aktuell, annat än
+   aktier i SEK, och bolag med ett pågående uppköpsbud (målbolag i veckosammanfattningarna de senaste 12 veckorna).
+   Byggs i kvällsbygget (och på morgonen, för sena FI-publiceringar) med Swings kurshämtning.
+b) **Claudes bedömning** (`run_insider.ps1` från `run_evening.ps1` och `run_morning.ps1`; `/insynsforsaljning`,
+   Sonnet, läget dontAsk, skriver bara i `data/insider/`): bolagets pressmeddelanden från 5 dagar före till 3 dagar
+   efter publiceringen läses och fallet bedöms som "ingen negativ nyhet" eller "negativ nyhet", med en menings
+   motivering, märkt "Claudes tolkning". Före fönstrets slut är bedömningen preliminär; den görs om när fönstret är
+   komplett eller nya pressmeddelanden kommit. Strategins fall = "ingen negativ nyhet". `insider_sell.py
+   --kontrollera` kräver en bedömning per fall som behöver det, giltig klass, en mening och inga uppmaningar; `--klar`
+   för in den.
+c) **Larm** i notisen vid Bollingerkontrollen 09:20 (inte 13:20) för fall som hittades i gårdagens kvällsbygge eller
+   i dag, utom de som Claude bedömt som negativ nyhet; titeln säger LARM.
+d) **Historik** (`insider` i `history.json`): insynsregistret de senaste tre åren hämtades en gång från FI
+   (`fi_fetch.py --historik 2023-11-01 2026-11-29`, ett anrop per vecka med 15 sekunders paus; exporten ger högst
+   1 000 rader, så en vecka som når taket hämtas dag för dag) till rådatarepot (`fi_historik/`), och de dagliga
+   hämtningarna fyller på. Samma regler utan uppköpsbuden (saknas bakåt); kursen mot index efter 1, 3, 5 och 20
+   handelsdagar från fallets dag, uppdelat på med och utan ett stort fall (minst 3 ATR mot index en handelsdag i
+   nyhetsfönstret, utom dagarna för fallets egen rörelse) som grov ersättning för nyhetskontrollen.
+
 #### Daglig utvärdering (`scripts/swing_eval.py`)
 
 Överst i fliken Swing. Underlaget finns bara i rådatarepot (`data/raw/swing_eval/`), aldrig i det här repot.

@@ -51,6 +51,9 @@ mot bandet och är ingen uppmaning.
   som fallit minst 2 procentenheter mot index utan egen nyhet. Pressmeddelandena: morgonens lokala hämtning och
   rådatarepot (run_bollinger.ps1 hämtar det med git pull före kontrollen; inga egna anrop till MFN eller Cision),
   "news_until" = senaste hämtningen per källa. Larmar först i notisen. Indexet hämtas i samma batchanrop.
+- Insynsförsäljning utan dålig nyhet ("insider", scripts/insider_sell.notice_text): bara vid kontrollen före
+  INSIDER_NOTICE_BEFORE (12:00, alltså 09:20): fall som hittades i gårdagens kvällsbygge eller i dag, utom de Claude
+  bedömt som "negativ nyhet". Larmar i notisen.
 - Dagens omsättning hittills mot normalt vid samma tid ("today.volume", för Rekyl efter Bollingerutbrott och VCP):
   ett batchanrop till Yahoo med 15-minutersstaplar för strategins kandidater (de senaste INTRADAY_DAYS kalender-
   dagarna). Hittills = summan av dagens staplar; normalt = snittet för de VOLUME_PROFILE_DAYS senaste handelsdagarna
@@ -341,7 +344,7 @@ def intraday_15m(tickers: list[str], today: date):
 
 def check(today: date, now: datetime, instruments: dict[str, Instrument], fetch: BarFetcher,
           swing: dict | None = None, previous: dict | None = None, intraday=intraday_15m,
-          events_check=None) -> dict:
+          events_check=None, insider: dict | None = None) -> dict:
     """previous: föregående kontroll samma dag (load_previous), för statusändringarna. intraday: hämtar
     15-minutersstaplar för omsättningen hittills (Rekyl efter Bollingerutbrott). events_check: negativa händelser i
     sektorn under dagen (standard intraday_events)."""
@@ -420,7 +423,26 @@ def check(today: date, now: datetime, instruments: dict[str, Instrument], fetch:
         "eval_alerts": eval_alerts(swing),
         "events": events_notice(swing),
         "intraday_events": (events_check or intraday_events)(today, now, bars, active),
+        "insider": insider_notice(today, now) if insider is None else insider,
     }
+
+
+INSIDER_NOTICE_BEFORE = 12  # timme: larmet om Insynsförsäljning bara vid morgonens kontroll (09:20)
+
+
+def insider_notice(today: date, now: datetime) -> dict | None:
+    """Larmet om nya fall i Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py), bara vid kontrollen före
+    INSIDER_NOTICE_BEFORE; fel här stoppar aldrig kontrollen."""
+    if now.hour >= INSIDER_NOTICE_BEFORE:
+        return None
+    try:
+        import insider_sell
+
+        text = insider_sell.notice_text(insider_sell.load(), today)
+        return {"notice": text} if text else None
+    except Exception as exc:  # noqa: BLE001
+        print(f"Insynsförsäljningen kunde inte läsas: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
 
 
 def intraday_events(today: date, now: datetime, bars: dict, instruments: dict[str, Instrument]) -> dict | None:

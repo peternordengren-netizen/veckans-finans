@@ -96,6 +96,11 @@ $title = "Swing kl. $time - strategikandidaterna"
 # Negativa händelser under dagen: larmet först (se nedan) och i titeln.
 $alarm = if ($data.intraday_events -and $data.intraday_events.notice) { $data.intraday_events.notice } else { "" }
 if ($alarm) { $title = "LARM kl. $time - negativ händelse i sektorn" }
+# Insynsförsäljning utan dålig nyhet: nya fall, bara vid kontrollen 09:20 (scripts/insider_sell.py).
+if ($data.insider -and $data.insider.notice) {
+    $alarm = "$alarm $($data.insider.notice)".Trim()
+    if ($title -notlike "LARM*") { $title = "LARM kl. $time - insynsförsäljning" }
+}
 # Bara kandidaterna i de tre strategierna: status i dag (ändringar sedan föregående kontroll) och övre bandet.
 $strategies = @(
     @{ Name = "Pullback i trend"; Section = $data.pullback },

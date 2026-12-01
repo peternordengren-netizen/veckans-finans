@@ -103,6 +103,18 @@ for (const e of [...ivEvents, ...(evs?.events ?? [])]) {
 }
 for (const e of [...ivEvents, ...(evs?.events ?? [])]) evRole.set(e.ticker, "bolag");
 const evCount = ivEvents.length + (evs?.events.length ?? 0);
+// Insynsförsäljning utan dålig nyhet: fallen i strategin (Claude: ingen negativ nyhet) och de som väntar på bedömning
+// markeras på raderna; fall med negativ nyhet visas bara i listan.
+const ins = swing.insider;
+const insCases = ins?.cases ?? [];
+const insIn = insCases.filter((c) => c.judgement?.class === "ingen negativ nyhet");
+const insGroups = [
+  { key: "in", title: "Ingen negativ nyhet enligt Claude (strategins fall)", cases: insIn },
+  { key: "wait", title: "Claudes bedömning saknas än", cases: insCases.filter((c) => !c.judgement) },
+  { key: "neg", title: "Negativ nyhet enligt Claude (inte i strategin)", cases: insCases.filter((c) => c.judgement?.class === "negativ nyhet") },
+].filter((g) => g.cases.length > 0);
+const insRole = new Set(insCases.filter((c) => c.judgement?.class !== "negativ nyhet").map((c) => c.ticker));
+const mkr = (v: number) => `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v / 1e6)} Mkr`;
 const hhmm = (iso: string) => iso.slice(11, 16);
 const NEWS_SRC: Record<string, string> = { mfn: "MFN", cision: "Cision" };
 const evGroups = [
@@ -510,6 +522,9 @@ const ppFmt = (v: number | null) =>
                   {s.name} ({s.count})
                 </option>
               ))}
+              <option value="insyn-salj" disabled={!ins || insCases.length === 0}>
+                Insynsförsäljning utan dålig nyhet ({ins ? `${insIn.length} ${insIn.length === 1 ? "fall" : "fall"}` : "ingen fil"})
+              </option>
             </optgroup>
           )
         }
@@ -527,6 +542,57 @@ const ppFmt = (v: number | null) =>
       Bollinger och status i dag: {bbCheck ? `senaste kontrollen ${bollingerSourceText(bbCheck.checked_at)}. ${bbCheck.delay_note}` : "gårdagens stängning, ingen kontroll i dag än (09:20 och 13:20). Kurserna är fördröjda ca 15 minuter."}
     </span>
   </div>
+
+  {
+    ins && insCases.length > 0 && (
+      <section class="events-list insider-list" data-insider-list hidden aria-labelledby="swing-insider">
+        <h3 id="swing-insider">Insynsförsäljning utan dålig nyhet</h3>
+        <p class="note">
+          En insynsperson har avyttrat aktier för minst {mkr(ins.thresholds.min_sek)} (per person och publiceringsdag),
+          och kursen gick minst {num(ins.thresholds.move_pp, 0)} procentenheter sämre än OMX Stockholm PI från publiceringen
+          till dagen efter. Uteslutna: aktieprogram, korrigeringar och bolag med pågående uppköpsbud. Claude läser bolagets
+          pressmeddelanden från {ins.thresholds.news_before_days} dagar före till {ins.thresholds.news_after_days} dagar
+          efter publiceringen och bedömer om något av dem är en negativ nyhet; före fönstrets slut är bedömningen
+          preliminär. Fallen de senaste 60 dagarna. Beskriver vad som hänt, inga uppmaningar.
+        </p>
+        {insGroups.map((g) => (
+          <>
+            <h4 class="event-group">{g.title} ({g.cases.length})</h4>
+            {g.cases.map((c) => (
+              <article class="event">
+                <p class="event-head">
+                  <strong>{c.name}</strong> <span class="ticker">{c.ticker}</span>:{" "}
+                  {c.persons.map((p, i) => <>{i > 0 && "; "}{p.position || "insynsperson"}{p.closely_associated ? " (närstående)" : ""} {mkr(p.value_sek)}</>)}
+                  {" "}publicerat {evTime(c.published.replace(" ", "T"))}; <span class="neg">{ppFmt(c.vs_index_pp)} mot index</span> till
+                  {" "}stängningen {shortDate(c.day)}
+                </p>
+                {c.news.length > 0 ? (
+                  <ul class="event-news">
+                    {c.news.map((n) => (
+                      <li><a href={n.url} rel="noopener">{n.title}</a> <span class="muted">({n.source}, {evTime(n.published)})</span></li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="muted">Inga egna pressmeddelanden i fönstret {shortDate(c.news_window[0].slice(0, 10))} – {shortDate(c.news_window[1].slice(0, 10))}{c.window_complete ? "" : " (än så länge)"}.</p>
+                )}
+                <p class="event-judgement">
+                  {c.judgement ? (
+                    <>
+                      <strong>{c.judgement.class === "negativ nyhet" ? "Negativ nyhet" : "Ingen negativ nyhet"}</strong>
+                      {!c.judgement.window_complete && <span class="muted"> (preliminär)</span>}
+                      {" "}<span class="interp">{c.judgement.label}</span>: {c.judgement.reason}
+                    </>
+                  ) : (
+                    <span class="muted">Claudes bedömning saknas än.</span>
+                  )}
+                </p>
+              </article>
+            ))}
+          </>
+        ))}
+      </section>
+    )
+  }
 
   {
     evGroups.length > 0 && (() => {
@@ -692,6 +758,7 @@ const ppFmt = (v: number | null) =>
                 data-vc-invalid={r.labels.some((l) => vcLabels.includes(l)) && todayInvalid(r.vcp?.today?.status) ? "1" : undefined}
                 data-event={evRole.get(r.ticker)}
                 data-pb-a={isPbCand(r) && r.pullback?.a_level?.ok ? "1" : undefined}
+                data-insider={insRole.has(r.ticker) ? "1" : undefined}
               >
                 <th scope="row" data-v={r.name}>
                   <span class="name">{r.name}</span> <span class="ticker">{r.ticker}</span>
@@ -1361,6 +1428,48 @@ const ppFmt = (v: number | null) =>
     )
   }
 
+  {
+    h?.insider && h.insider.cases > 0 && (() => {
+      const ih = h.insider!;
+      return (
+        <section class="history" aria-labelledby="swing-insider-hist">
+          <h3 id="swing-insider-hist">Insynsförsäljning utan dålig nyhet: kursen mot index efteråt (grov jämförelse)</h3>
+          <p class="note">
+            Insynsregistret {shortDate(ih.period.start)} {ih.period.start.slice(0, 4)} – {shortDate(ih.period.end)}{" "}
+            {ih.period.end.slice(0, 4)}: {ih.cases.toLocaleString("sv-SE")} fall i {ih.companies} bolag med samma regler som
+            i drift (avyttring minst {mkr(ih.thresholds.min_sek)}, minst {num(ih.thresholds.move_pp, 0)} procentenheter sämre
+            än index till dagen efter), varav {ih.with_big_fall.toLocaleString("sv-SE")} med ett stort fall (minst
+            {" "}{num(ih.thresholds.big_fall_atr, 0)} ATR mot index en dag i nyhetsfönstret) som grov ersättning för Claudes
+            nyhetskontroll. Rörelsen mot index från fallets dag: snittet i procentenheter och andelen bättre än index.
+            {" "}<strong>Grov jämförelse:</strong> {ih.note}
+          </p>
+          <div class="hist-wrap">
+            <table class="hist" data-hist="insider">
+              <thead>
+                <tr>
+                  <th scope="col">Fall</th>
+                  {ih.horizons.map((k) => <th scope="col" class="num">Efter {k} {k === 1 ? "dag" : "dagar"}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  { name: "Utan stort fall (ersätter ”ingen negativ nyhet”)", s: ih.groups.without_big_fall },
+                  { name: "Med stort fall", s: ih.groups.with_big_fall },
+                  { name: "Alla fall", s: ih.groups.all, all: true },
+                ].map(({ name, s, all }) => (
+                  <tr class:list={{ base: all }}>
+                    <th scope="row">{name}</th>
+                    {ih.horizons.map((k) => <td class="num">{eventOutcomeText(s[String(k)])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      );
+    })()
+  }
+
   <section class="history" aria-labelledby="swing-historik">
     <h3 id="swing-historik">Historik per etikett</h3>
     {
@@ -1439,6 +1548,7 @@ const ppFmt = (v: number | null) =>
         const labels = (r.dataset.labels ?? "").split(" ").filter(Boolean);
         r.hidden = want === "" ? false : want === "*" ? labels.length === 0
           : want === "handelser" ? !r.dataset.event
+            : want === "insyn-salj" ? !r.dataset.insider
             : strategy ? !labels.some((l) => strategyLabels.includes(l)) : !labels.includes(want);
         // Pullback i trend med minst ett A-läge: övriga kandidater döljs tills de fälls ut.
         if (!r.hidden && strategy === "pullback" && hasA && !othersOpen && r.dataset.pbA !== "1") r.hidden = true;
@@ -1460,6 +1570,8 @@ const ppFmt = (v: number | null) =>
       // Händelser i sektorn: listan över händelserna visas med filtret.
       const evList = root.querySelector<HTMLElement>("[data-events-list]");
       if (evList) evList.hidden = want !== "handelser";
+      const insList = root.querySelector<HTMLElement>("[data-insider-list]");
+      if (insList) insList.hidden = want !== "insyn-salj";
       // Kolumnerna ändrades: den fasta rubrikraden räknar om sina bredder vid resize.
       window.dispatchEvent(new Event("resize"));
     };

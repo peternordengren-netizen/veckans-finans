@@ -431,6 +431,8 @@ def main(argv: list[str] | None = None, fetch_bars: BarFetcher = yahoo_bars,
     # Händelser i sektorn: saknas kvällens fil byggs den nu (samma hämtning som Swing).
     if not (DATA_DIR / "events" / f"{today}.json").exists() and data["price"]["day"]:
         write_events_for(today, date.fromisoformat(data["price"]["day"]), now, instruments, fetch_once)
+    # Insynsförsäljning utan dålig nyhet: morgonens FI-hämtning kan ge sena publiceringar (samma hämtning som Swing).
+    write_insider_for(today, now, instruments, fetch_once)
     if data["retry"]:
         for e in data["errors"]:
             print(f"FEL: {e}")
@@ -551,6 +553,7 @@ def evening(today: date, now: datetime, fetch_bars: BarFetcher = yahoo_bars, eve
     if write_swing_fn is None:
         write_rotation_for(target, today, now, instruments, fetch_once)
         write_events_for(target, today, now, instruments, fetch_once)
+        write_insider_for(target, now, instruments, fetch_once)
     return 0
 
 
@@ -564,6 +567,25 @@ def write_rotation_for(target: date, day: date, now: datetime, instruments: dict
     except (OSError, ValueError):
         sectors = {}
     rotation.write_rotation(target, day, now, listed(instruments, day), fetch, sectors)
+
+
+def write_insider_for(target: date, now: datetime, instruments: dict[str, Instrument], fetch: BarFetcher) -> None:
+    """Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py): fallen ur insynsregistret de senaste dagarna, med
+    Swings cachade kurshämtning (ingen ny hämtning); fel stoppar inte anroparen."""
+    import insider_sell
+    import swing
+
+    try:
+        active = swing.priced(instruments, target)
+        tickers = [i.yahoo_ticker for i in active.values()]
+        bars = fetch([*tickers, INDEX_TICKER], target - timedelta(days=swing.HISTORY_DAYS), target - timedelta(days=1))
+        data = insider_sell.update(now.date(), now, bars, active)
+        out = insider_sell.write(data)
+        new = sum(c["found_on"] == now.date().isoformat() for c in data["cases"])
+        print(f"Insynsförsäljning: {len(data['cases'])} fall de senaste {insider_sell.KEEP_DAYS} dagarna, {new} nya "
+              f"i dag -> {out}")
+    except Exception as e:  # noqa: BLE001
+        print(f"Insynsförsäljningen kunde inte skrivas: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def write_events_for(target: date, day: date, now: datetime, instruments: dict[str, Instrument],

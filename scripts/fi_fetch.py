@@ -11,8 +11,17 @@ läses inte av något nytt.
 Utdata:
     <vecka>/fi/insyn-<as_of>.json       insynstransaktioner publicerade as_of
 
+Historiken (en gång, för Insynsförsäljning utan dålig nyhet, scripts/insider_sell.py): --historik FRÅN TILL hämtar
+insynsregistret för publiceringsdagarna i intervallet, ett anrop per vecka (måndag–söndag) med HISTORY_PAUSE_S
+sekunders paus mellan anropen (FI har ingen robots.txt; samma export som den dagliga hämtningen, timeout och
+User-Agent som övriga). Exporten ger högst EXPORT_CAP (1 000) rader (prövat 2026-12-01: november 2023 gav exakt
+1 000): en vecka som når taket hämtas om dag för dag, och en dag som når taket räknas som fel. Utdata
+<raw-dir>/fi_historik/insyn-<från>_<till>.json; en vecka som redan finns hämtas inte igen (en avbruten körning kan
+startas om). Den innevarande veckan hämtas inte (den dagliga hämtningen täcker den).
+
 Användning:
     python scripts/fi_fetch.py [--raw-dir data/raw]                            # insyn
+    python scripts/fi_fetch.py --historik 2023-11-01 2026-11-30                # historiken, en gång
     python scripts/fi_fetch.py --insyn-from 2026-10-05 --insyn-to 2026-10-10   # efterhämtning, ett anrop
 --utan-blankning accepteras (Actions-jobbet i rådatarepot skickar den) men gör ingenting.
 Exit-kod: 0 = allt lyckades, 1 = hämtningen misslyckades. Fel skrivs som ::error:: i Actions.
@@ -78,18 +87,21 @@ def _num(v: str) -> float | None:
 
 
 def parse_insyn(data: bytes) -> list[dict]:
-    """FI:s insynsexport: UTF-16, semikolonseparerad, en rubrikrad."""
+    """FI:s insynsexport: UTF-16, semikolonseparerad, en rubrikrad. Fält med semikolon står inom citattecken
+    (t.ex. en beskrivning av korrigering 2024-02-20), så raderna läses med csv-modulen."""
+    import csv
+    import io
+
     text = data.decode("utf-16")
-    lines = [l for l in text.splitlines() if l.strip()]
+    lines = [cells for cells in csv.reader(io.StringIO(text), delimiter=";", quotechar='"') if any(c.strip() for c in cells)]
     if not lines:
         return []
-    header = [h.strip() for h in lines[0].split(";")]
+    header = [h.strip() for h in lines[0]]
     missing = {"Emittent", "ISIN", "Karaktär", "Volym", "Pris"} - set(header)
     if missing:
         raise ValueError(f"oväntad insynsexport, saknar fält {sorted(missing)}")
     out = []
-    for line in lines[1:]:
-        cells = line.split(";")
+    for cells in lines[1:]:
         raw = dict(zip(header, cells))
         row = {key: (raw.get(src) or "").strip() for src, key in _INSYN_FIELDS.items()}
         row["volume"], row["price"] = _num(row["volume"]), _num(row["price"])
@@ -129,6 +141,65 @@ def fetch_insyn(raw_dir: Path, pub_from: date, pub_to: date, now: datetime, get:
     return f"{written} transaktioner {pub_from}–{pub_to}"
 
 
+HISTORY_DIR = "fi_historik"
+HISTORY_PAUSE_S = 15
+EXPORT_CAP = 1000
+
+
+def weeks(start: date, end: date) -> list[tuple[date, date]]:
+    """Veckorna (måndag–söndag) som täcker [start, end], som (första, sista) dag inom intervallet."""
+    out, d = [], start - timedelta(days=start.weekday())
+    while d <= end:
+        out.append((max(d, start), min(d + timedelta(days=6), end)))
+        d += timedelta(days=7)
+    return out
+
+
+def fetch_history(raw_dir: Path, start: date, end: date, now: datetime, get: Callable[[str], bytes],
+                  sleep: Callable[[float], None] | None = None) -> str:
+    """Historiken: ett anrop per vecka (dag för dag om veckan når exportens tak), paus mellan anropen; befintliga
+    veckor hämtas inte igen."""
+    import time
+
+    sleep = sleep or time.sleep
+    out_dir = raw_dir / HISTORY_DIR
+    calls = fetched = skipped = rows_n = 0
+    capped_days: list[str] = []
+
+    def call(a: date, b: date) -> list[dict]:
+        nonlocal calls
+        if calls:
+            sleep(HISTORY_PAUSE_S)
+        calls += 1
+        return parse_insyn(get(insyn_url(a, b)))
+
+    for a, b in weeks(start, end):
+        p = out_dir / f"insyn-{a}_{b}.json"
+        if p.exists():
+            skipped += 1
+            continue
+        rows = call(a, b)
+        split = len(rows) >= EXPORT_CAP
+        if split:
+            rows, d = [], a
+            while d <= b:
+                day_rows = call(d, d)
+                if len(day_rows) >= EXPORT_CAP:
+                    capped_days.append(d.isoformat())
+                rows += day_rows
+                d += timedelta(days=1)
+        _write_atomic(p, _dump({"from": a.isoformat(), "to": b.isoformat(), "fetched_at": now.isoformat(timespec="seconds"),
+                                "source": insyn_url(a, b), "split_by_day": split,
+                                "capped_days": [x for x in capped_days if a.isoformat() <= x <= b.isoformat()],
+                                "rows": rows}))
+        fetched += 1
+        rows_n += len(rows)
+        print(f"  {a}–{b}: {len(rows)} transaktioner{' (dag för dag)' if split else ''}", flush=True)
+    if capped_days:
+        raise RuntimeError(f"exportens tak ({EXPORT_CAP} rader) nåddes för enskilda dagar: {capped_days}")
+    return f"historik {start}–{end}: {fetched} veckor hämtade ({rows_n} transaktioner, {calls} anrop), {skipped} fanns redan"
+
+
 # Felen från senaste main(): del ("insyn") -> felmeddelande. Läses av morning.py, som visar felet i
 # morgonrapporten.
 last_errors: dict[str, str] = {}
@@ -143,6 +214,8 @@ def main(argv: list[str] | None = None, get: Callable[[str], bytes] = http_get, 
     p.add_argument("--raw-dir", type=Path, default=ROOT / "data" / "raw")
     p.add_argument("--insyn-from", type=date.fromisoformat, help="efterhämta insyn från detta publiceringsdatum")
     p.add_argument("--insyn-to", type=date.fromisoformat, help="… till och med detta datum")
+    p.add_argument("--historik", nargs=2, type=date.fromisoformat, metavar=("FRÅN", "TILL"),
+                   help="hämta insynsregistrets historik, ett anrop per vecka med paus (en gång)")
     p.add_argument("--utan-blankning", action="store_true",
                    help="gör ingenting (blankning hämtas inte längre); kvar för Actions-jobbet i rådatarepot")
     args = p.parse_args(argv)
@@ -151,7 +224,13 @@ def main(argv: list[str] | None = None, get: Callable[[str], bytes] = http_get, 
     as_of = now.date() - timedelta(days=1)
 
     jobs: dict[str, Callable[[], str]] = {}
-    if args.insyn_from or args.insyn_to:
+    if args.historik:
+        a, b = args.historik
+        last = now.date() - timedelta(days=now.weekday() + 1)  # inte innevarande vecka
+        if a > min(b, last):
+            p.error("--historik: FRÅN efter TILL (eller i innevarande vecka)")
+        jobs["historik"] = lambda: fetch_history(args.raw_dir, a, min(b, last), now, get)
+    elif args.insyn_from or args.insyn_to:
         if not (args.insyn_from and args.insyn_to) or args.insyn_from > args.insyn_to:
             p.error("--insyn-from och --insyn-to krävs båda, i rätt ordning")
         jobs["insyn"] = lambda: fetch_insyn(args.raw_dir, args.insyn_from, args.insyn_to, now, get)

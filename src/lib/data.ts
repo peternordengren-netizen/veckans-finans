@@ -421,6 +421,8 @@ export interface SwingView {
   events: EventsView | null;
   /** Negativa händelser under dagen ur senaste Bollingerkontrollen samma dag, eller null. */
   intradayEvents: IntradayEvents | null;
+  /** Insynsförsäljning utan dålig nyhet (data/insider/cases.json, scripts/insider_sell.py), eller null. */
+  insider: InsiderView | null;
   history: {
     /** Händelser i sektorn på kursdata (scripts/events.py history): grov jämförelse utan nyhetsdata. */
     events?: {
@@ -434,6 +436,14 @@ export interface SwingView {
         events: number; peers: number; followed: number; events_without_peers: number;
         groups: Record<"followed" | "not_followed", Record<string, EventOutcome>>; note: string;
       };
+      rough: boolean; note: string;
+    };
+    /** Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py history): grov jämförelse (saknas i äldre filer). */
+    insider?: {
+      period: { start: string; end: string }; first_case: string | null; last_case: string | null;
+      thresholds: { min_sek: number; move_pp: number; news_before_days: number; news_after_days: number; big_fall_atr: number };
+      horizons: number[]; cases: number; with_big_fall: number; companies: number;
+      groups: Record<"all" | "without_big_fall" | "with_big_fall", Record<string, EventOutcome>>;
       rough: boolean; note: string;
     };
     /** Momentum-utbrott (VCP): 3R före stoppet och utvecklingen mot index (saknas i äldre filer). */
@@ -602,6 +612,7 @@ export function loadLatestSwing(): SwingView | null {
       intradayEvents: check?.intraday_events && check.intraday_events.date === raw.date
         ? withSectorNames(check.intraday_events)
         : null,
+      insider: IS_MOCK ? null : loadInsider(),
       bollingerCheck: (pb || bbs || vcs) && check
         ? {
           checked_at: check.checked_at, delay_note: check.delay_note,
@@ -613,6 +624,38 @@ export function loadLatestSwing(): SwingView | null {
     };
   } catch (err) {
     console.warn(`[veckans-finans] kunde inte läsa ${path}, visar sidan utan Swing:`, err);
+    return null;
+  }
+}
+
+/** Ett fall i Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py). */
+export interface InsiderCase {
+  id: string; ticker: string; name: string; sector: string | null; published: string; published_date: string;
+  value_sek: number;
+  persons: { person: string; position: string; closely_associated: string; value_sek: number; volume: number; published: string; transaction_dates: string[] }[];
+  ref_day: string; day: string; move_pct: number; vs_index_pp: number; found_on: string;
+  news_window: [string, string]; window_complete: boolean;
+  news: { published: string; title: string; url: string; source: string }[];
+  judgement: {
+    class: "ingen negativ nyhet" | "negativ nyhet"; reason: string; label: string; window_complete: boolean;
+    news_urls: string[]; judged_at: string;
+  } | null;
+}
+export interface InsiderView {
+  generated_at: string;
+  thresholds: { min_sek: number; move_pp: number; news_before_days: number; news_after_days: number; bid_weeks: number };
+  under_offer: string[];
+  cases: InsiderCase[];
+}
+
+/** Insynsförsäljning utan dålig nyhet (data/insider/cases.json), eller null. En trasig fil visas inte. */
+export function loadInsider(): InsiderView | null {
+  const path = join(DATA, "insider", "cases.json");
+  if (!existsSync(path)) return null;
+  try {
+    return readJson<InsiderView>(path);
+  } catch (err) {
+    console.warn(`[veckans-finans] kunde inte läsa ${path}, visar Swing utan insynsförsäljning:`, err);
     return null;
   }
 }

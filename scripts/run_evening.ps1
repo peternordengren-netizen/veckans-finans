@@ -1,5 +1,6 @@
 ﻿# Kvällens bygge (scripts/morning.py --kvall): nästa handelsdags kurser och kurssignaler, swinglistan och
-# utvärderingens uppföljning, Rotationer och Händelser i sektorn (med Claudes bedömning, run_events.ps1), med dagens
+# utvärderingens uppföljning, Rotationer, Händelser i sektorn (med Claudes bedömning, run_events.ps1) och
+# Insynsförsäljning utan dålig nyhet (med Claudes bedömning, run_insider.ps1), med dagens
 # stängning. Morgonen tar sedan bara nyheter, insyn, rapportutfall, konsensus
 # och det som saknas från kvällen.
 #
@@ -51,8 +52,11 @@ Log ("morning.py --kvall: exit $code" + $(switch ($code) {
     default { "" }
 }))
 # Händelser i sektorn: Claudes bedömning (bolagsspecifik eller branschgemensam); inget körs utan händelser.
+# Insynsförsäljning utan dålig nyhet: Claudes bedömning av nyheterna (run_insider.ps1); inget körs utan fall.
 if ($code -eq 0) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "run_events.ps1") |
+        ForEach-Object { Log "  $_" }
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "run_insider.ps1") |
         ForEach-Object { Log "  $_" }
 }
 if ($Build -and ($code -eq 0 -or $code -eq 2)) {
