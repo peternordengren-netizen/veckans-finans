@@ -11,7 +11,7 @@ export function labelClass(label: string): string {
   if (label.startsWith("utbrott") || label.startsWith("bollinger")) return "breakout";
   if (label.startsWith("rsi2")) return "rsi";
   if (label.startsWith("trend") || label.endsWith("-cross")) return "trend";
-  if (label.startsWith("rekyl") || label.startsWith("bbrekyl") || label.startsWith("vcp")) return "pullback";
+  if (label.startsWith("rekyl") || label.startsWith("bbrekyl") || label.startsWith("vcp") || label.startsWith("oversald")) return "pullback";
   return "report";
 }
 
@@ -267,6 +267,9 @@ export const TODAY_STATUS: Record<string, string> = {
   below_ma50: "Ogiltig: under 50 MA",
   base_broken: "Basen bruten nedåt",
   below_stop: "Ogiltig: under stopp",
+  // Översåld med bekräftelse (scripts/bollinger.py oversald_day_status); sist så att övriga strategiers ordning består.
+  os_waiting: "Under gårdagens high",
+  confirmed_intraday: "Bekräftad under dagen",
 };
 
 /** Ogiltig i dag (under stoppet, under 50 MA eller basen bruten nedåt): sorteras sist i strategin. */

@@ -1018,6 +1018,8 @@ def validate_swing(data: dict, instruments: dict[str, Instrument]) -> Result:
             _check_bbrekyl(c, data["thresholds"].get("bbrekyl"), where, expected, res)
         if "vcp" in c:
             _check_vcp(c, data["thresholds"].get("vcp"), where, expected, res)
+        if "oversald" in c:
+            _check_oversald(c, where, expected, res)
         if c.get("momentum"):
             from bollinger import momentum_errors
 
@@ -1117,6 +1119,29 @@ def _check_bbrekyl_ranking(data: dict, res: Result) -> None:
     wrong = [e["name"] for e in entries if e["rank"] != e["given"]]
     if wrong:
         res.errors.append(f"rangordningen (Rekyl efter Bollingerutbrott) stämmer inte: {wrong[:5]}")
+
+
+def _check_oversald(c: dict, where: str, expected: list[str], res: Result) -> None:
+    """Översåld med bekräftelse (scripts/oversald.py): etiketten och "bekräftad" räknas om ur bekräftelserna, och
+    nivåerna ur tillståndet (stopp = fallets lägsta low under referensen)."""
+    import oversald
+
+    o = c["oversald"]
+    conf = o["confirmations"]
+    if set(conf) != set(oversald.CONFIRMATIONS):
+        res.errors.append(f"{where}: bekräftelserna (Översåld med bekräftelse) ska vara {sorted(oversald.CONFIRMATIONS)}")
+        return
+    if o["confirmed"] != oversald.confirmed(conf):
+        res.errors.append(f"{where}: \"bekräftad\" stämmer inte med bekräftelserna (Översåld med bekräftelse)")
+    labels = oversald.labels(o["state"], conf)
+    if sorted(o["labels"]) != sorted(labels):
+        res.errors.append(f"{where}: etiketten (Översåld med bekräftelse) stämmer inte med bekräftelserna")
+    expected += labels
+    st, lv = o["state"], o["levels"]
+    if lv["stop"] != st["low"] or lv["ref"] != st["high"] or not lv["stop"] <= lv["ref"]:
+        res.errors.append(f"{where}: nivåerna (Översåld med bekräftelse) stämmer inte med fallets low och dagens high")
+    if st["close"] <= st["ma200"]:
+        res.errors.append(f"{where}: Översåld med bekräftelse kräver stängning över 200 MA")
 
 
 def _check_vcp(c: dict, th: dict | None, where: str, expected: list[str], res: Result) -> None:

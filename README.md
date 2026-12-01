@@ -812,6 +812,31 @@ högst 60 dagar, och når en dag både stoppet och målet räknas stoppet. Dessu
 och 60 handelsdagar från signaldagens stängning. Dagens bevakningslista används, så bolag som avnoterats saknas
 (överlevnadsbias), och RS jämförs bara mot listan. Utan courtage, spread och glidning.
 
+#### Strategin "Översåld med bekräftelse" (`scripts/oversald.py`)
+
+Ett val under Strategi i rullistan i Swing, med egna kolumner (Bekräftelser, Status i dag, Fallet, Stopp, Mål).
+Beskriver ett läge, inga uppmaningar.
+
+1. **Steg 1, "Översåld, väntar på bekräftelse":** RSI(2) under 10 eller RSI(14) under 30 någon av de 5 senaste
+   handelsdagarna, och stängningen över 200 dagars MA. Fallet räknas från den högsta toppen (high) de 20 dagarna
+   fram till den första översålda dagen.
+2. **Steg 2, "Översåld, bekräftad":** minst två av fem bekräftelser, visade med ✓/✗ (? = kunde inte prövas):
+   stängning över föregående dags high eller hammer/bullish engulfing; kursen inom 1 ATR från en stödzon, 50 MA eller
+   200 MA; en dag med minst 2× omsättning i fallet följd av lägre omsättning varje dag efter; positiv divergens i
+   RSI(14) senaste 20 dagarna (lägre stängning de 5 senaste dagarna än dagarna 6–20 bakåt, med högre RSI); inget eget
+   negativt pressmeddelande sedan fallet började. Nyhetskontrollen är regelbaserad och grov: rapport under förväntan
+   (rapportutfallen), negativ händelse i sektorn för bolaget, eller en rubrik bland bolagets egna pressmeddelanden med
+   ord som vinstvarning, sänkt prognos, nedskrivning eller förlorad order (`oversald.NEGATIVE_WORDS`).
+3. **Status i dag** vid Bollingerkontrollerna 09:20 och 13:20 (`oversald` i kontrollfilen): "Bekräftad under dagen"
+   när kursen passerat gårdagens high, "Under gårdagens high" annars, och "Ogiltig: under stopp" under fallets
+   lägsta low. Ändringarna står i notisen som för de andra strategierna.
+4. **Nivåer:** trigger och referens = gårdagens high, stopp = fallets lägsta low (R = referens − stopp); mål vid 20
+   dagars MA, 2R och närmaste motstånd (zoner och medelvärden, i R).
+5. **Historik** (`oversald` i `history.json`): de senaste tre åren, ett fall per översåld period och bolag. För varje
+   bekräftelse andelen som gick bättre än index efter 3 och 5 dagar från den första dagen bekräftelsen var uppfylld,
+   mot översålda perioder utan någon bekräftelse och alla perioder. Nyhetskontrollen saknas bakåt, så "bekräftad"
+   kräver där två av de fyra övriga.
+
 #### Strategin "Insynsförsäljning utan dålig nyhet" (`scripts/insider_sell.py`, `data/insider/cases.json`)
 
 Ett val under Strategi i rullistan i Swing (bolagen markeras och en lista över fallen visas), ett larm i notisen 09:20

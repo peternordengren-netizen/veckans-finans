@@ -75,6 +75,12 @@ const columns = [
   { key: "vc-stop", label: "Stopp", type: "num", vc: true, title: "Sista rekylens lägsta low, avståndet under pivoten och avståndet från referensen (1 R) i procent och ATR. Sorteras på avståndet i procent" },
   { key: "vc-target", label: "Mål", type: "num", vc: true, title: "3R från referensen, och övre Bollingerbandet (⚠ = kursen vid eller över). Sorteras på avståndet till pivoten" },
   { key: "bb-target", label: "Mål", type: "num", bb: true, title: "Utbrottets högsta high i R, 2R och 3R, och övre Bollingerbandet (⚠ = kursen vid eller över). Sorteras på utrymmet till utbrottets high i R" },
+  // Strategin Översåld med bekräftelse: visas bara när den är vald.
+  { key: "os-confirm", label: "Bekräftelser", type: "num", os: true, title: "Bekräftelserna med ✓ eller ✗ (? = kunde inte prövas); bekräftad vid minst två. Sorteras på antalet uppfyllda. Ingen värdering eller rekommendation" },
+  { key: "os-today", label: "Status i dag", type: "num", os: true, title: "Dagens high, low och senaste kurs mot gårdagens high (Bekräftad under dagen när kursen passerat den) och stoppet, vid Bollingerkontrollerna 09:20 och 13:20. Kurserna är fördröjda ca 15 minuter. Ogiltiga kandidater sorteras sist" },
+  { key: "os-fall", label: "Fallet", type: "num", os: true, title: "RSI(2) och RSI(14), fallet från toppen och första översålda dagen. Sorteras på fallet från toppen i procent" },
+  { key: "os-stop", label: "Stopp", type: "num", os: true, title: "Fallets lägsta low och avståndet dit från triggern (gårdagens high, 1 R) i procent och ATR. Sorteras på avståndet i procent" },
+  { key: "os-target", label: "Mål", type: "num", os: true, title: "20 dagars MA, 2R och närmaste motstånd i R från triggern. Sorteras på 2R-nivåns avstånd i R till motståndet" },
 ] as const;
 const bbCheck = swing.bollingerCheck;
 const bbLabels = swing.strategies.bbrekyl?.labels ?? [];
@@ -85,6 +91,9 @@ const vcLabels = swing.strategies.vcp?.labels ?? [];
 const vt = t.vcp;
 const vcTop = vt?.ranking.top ?? 5;
 const vcHist = h?.vcp ?? null;
+const osLabels = swing.strategies.oversald?.labels ?? [];
+const osHist = h?.oversald ?? null;
+const pctOs = (v: number) => `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(v).replace("-", "−")} %`;
 const rankTop = t.ranking?.top ?? 5;
 // A-läget i Pullback i trend: kandidaterna i A-läge visas överst, övriga hopfällda under (skriptet nedan).
 const isPbCand = (r: (typeof swing.rows)[number]) => r.labels.some((l) => pbLabels.includes(l)) && !!r.pullback?.levels;
@@ -164,6 +173,17 @@ const ppFmt = (v: number | null) =>
       <li><strong>Mot 20 d / 50 d MA:</strong> stängningskursen mot det glidande medelvärdet för 20 respektive 50 handelsdagar.</li>
       <li><strong>RSI(2) och RSI(14):</strong> relativ styrka över 2 och 14 dagar (0–100).</li>
       <li><strong>ATR(14):</strong> genomsnittlig daglig rörelse de senaste 14 dagarna, i procent av kursen.</li>
+      <li>
+        <strong>Strategin Översåld med bekräftelse</strong> (välj den i rullistan): steg 1, "Översåld, väntar på
+        bekräftelse", när RSI(2) varit under 10 eller RSI(14) under 30 någon av de 5 senaste dagarna och stängningen
+        ligger över 200 dagars MA. Steg 2, "Översåld, bekräftad", vid minst två av fem bekräftelser (✓/✗; ? = kunde inte
+        prövas): stängning över föregående dags high eller hammer/bullish engulfing; kursen inom 1 ATR från en stödzon,
+        50 MA eller 200 MA; en dag med minst 2× omsättning i fallet följd av lägre; positiv divergens i RSI(14) senaste
+        20 dagarna; inget eget negativt pressmeddelande sedan fallet började (regelbaserat: rapport under förväntan,
+        negativ händelse i sektorn eller rubriker som vinstvarning och sänkt prognos). Status i dag (09:20 och 13:20):
+        "Bekräftad under dagen" när kursen passerat gårdagens high. Stopp under fallets lägsta low; mål vid 20 dagars
+        MA, 2R och närmaste motstånd. Beskriver ett läge, inga uppmaningar.
+      </li>
       <li>
         <strong>⚠ 52v-högsta och rekordnivå</strong> (vid kandidaterna och i Händelser i sektorn): stängningen mot den
         högsta stängningen de 52 veckorna före, respektive någonsin före (Yahoos historik, räknad en gång i veckan).
@@ -741,7 +761,7 @@ const ppFmt = (v: number | null) =>
           <tr>
             {
               columns.map((c) => (
-                <th scope="col" class:list={[`col-${c.key}`, "pb" in c && "col-pb", "bb" in c && "col-bb", "vc" in c && "col-vc", "nopb" in c && "col-nopb"]} data-key={c.key} data-type={c.type} aria-sort="none">
+                <th scope="col" class:list={[`col-${c.key}`, "pb" in c && "col-pb", "bb" in c && "col-bb", "vc" in c && "col-vc", "os" in c && "col-os", "nopb" in c && "col-nopb"]} data-key={c.key} data-type={c.type} aria-sort="none">
                   <button type="button" title={"title" in c ? c.title : undefined}>{c.label}</button>
                 </th>
               ))
@@ -756,6 +776,7 @@ const ppFmt = (v: number | null) =>
                 data-pb-invalid={r.labels.some((l) => pbLabels.includes(l)) && todayInvalid(r.pullback?.today?.status) ? "1" : undefined}
                 data-bb-invalid={r.labels.some((l) => bbLabels.includes(l)) && todayInvalid(r.bbrekyl?.today?.status) ? "1" : undefined}
                 data-vc-invalid={r.labels.some((l) => vcLabels.includes(l)) && todayInvalid(r.vcp?.today?.status) ? "1" : undefined}
+                data-os-invalid={r.labels.some((l) => osLabels.includes(l)) && todayInvalid(r.oversald?.today?.status) ? "1" : undefined}
                 data-event={evRole.get(r.ticker)}
                 data-pb-a={isPbCand(r) && r.pullback?.a_level?.ok ? "1" : undefined}
                 data-insider={insRole.has(r.ticker) ? "1" : undefined}
@@ -1086,6 +1107,79 @@ const ppFmt = (v: number | null) =>
                     </>
                   );
                 })()}
+                {(() => {
+                  const os = r.labels.some((l) => osLabels.includes(l)) ? (r.oversald ?? null) : null;
+                  const st = os?.state ?? null;
+                  const lv = os?.levels ?? null;
+                  const td = os?.today ?? null;
+                  const tl = td ? todayLines(td) : null;
+                  const conf = os ? Object.entries(os.confirmations) : [];
+                  const n = conf.filter(([, ok]) => ok === true).length;
+                  const fallPct = st ? (st.low / st.top - 1) * 100 : null;
+                  return (
+                    <>
+                      <td class:list={["num col-os rank", os?.confirmed && "top"]} data-v={v(os ? n : null)}>
+                        {os ? (
+                          <>
+                            <span class="line">{os.confirmed ? "Bekräftad" : "Väntar på bekräftelse"}</span>
+                            <span class="sub">{n} av {conf.length} bekräftelser</span>
+                            {conf.map(([k, ok]) => (
+                              <span class:list={["sub rule", ok === true ? "rule-ok" : "rule-no"]}>
+                                <span aria-label={ok === true ? "uppfyllt" : ok === null ? "kunde inte prövas" : "ej uppfyllt"}>{ok === true ? "✓" : ok === null ? "?" : "✗"}</span> {swing.oversaldConfirmations[k] ?? k}
+                              </span>
+                            ))}
+                          </>
+                        ) : "–"}
+                      </td>
+                      <td
+                        class:list={["num col-os pb today", td && `today-${td.status}`]}
+                        data-v={v(td ? todayOrder(td.status) : null)}
+                        title={os && !td ? "Ingen kontroll i dag än (09:20 och 13:20)" : undefined}
+                      >
+                        {tl ? (
+                          <>
+                            <span class="line">{tl.main}</span>
+                            {tl.seen && <span class="sub">{tl.seen.replace("trigger sedd", "gårdagens high passerat")}</span>}
+                            <span class="sub">{tl.prices}</span>
+                          </>
+                        ) : os ? `Gårdagens high ${priceText(lv!.trigger)}` : "–"}
+                      </td>
+                      <td class="num col-os pb" data-v={v(fallPct)}>
+                        {st ? (
+                          <>
+                            <span class="line">RSI(2) {st.rsi2 === null ? "–" : Math.round(st.rsi2)} · RSI(14) {st.rsi14 === null ? "–" : Math.round(st.rsi14)}</span>
+                            <span class="sub">Fallet {pctOs(fallPct!)} från toppen {priceText(st.top)} ({shortDate(st.top_day)})</span>
+                            <span class="sub">Översåld första gången {shortDate(st.first_oversold)}</span>
+                            <span class="sub">Stängning över 200 MA ({priceText(st.ma200)})</span>
+                            <Momentum m={r.momentum} />
+                          </>
+                        ) : "–"}
+                      </td>
+                      <td class="num col-os pb" data-v={v(lv?.risk_pct ?? null)}>
+                        {lv ? (
+                          <>
+                            <span class="line">{priceText(lv.stop)}</span>
+                            <span class="sub">{riskText(lv.risk_pct, lv.risk_atr)}</span>
+                            <span class="sub">fallets lägsta low ({shortDate(st!.low_day)})</span>
+                          </>
+                        ) : "–"}
+                      </td>
+                      <td class="num col-os pb" data-v={v(lv?.resistance_r ?? null)}>
+                        {lv ? (
+                          <>
+                            <span class="line">20 MA {lv.ma20 === null ? "–" : priceText(lv.ma20)}</span>
+                            <span class="line">2R {lv.r2 === null ? "–" : priceText(lv.r2)}</span>
+                            <span class="sub">
+                              {lv.resistance === null
+                                ? "Inget motstånd inom 120 dagar"
+                                : `Motstånd ${priceText(lv.resistance)}${lv.resistance_r !== null ? ` (${rText(lv.resistance_r)})` : ""}`}
+                            </span>
+                          </>
+                        ) : "–"}
+                      </td>
+                    </>
+                  );
+                })()}
               </tr>
             ))
           }
@@ -1096,6 +1190,49 @@ const ppFmt = (v: number | null) =>
 
   <details class="fold">
     <summary>Historik: hur ofta strategierna nått målet före stoppet tidigare</summary>
+  {
+    osHist && osHist.periods > 0 && (
+      <section class="history" aria-labelledby="swing-oversald">
+        <h3 id="swing-oversald">Översåld med bekräftelse: bättre än index efter 3 och 5 dagar?</h3>
+        <p class="note">
+          {shortDate(osHist.period.start)} {osHist.period.start.slice(0, 4)} – {shortDate(osHist.period.end)}{" "}
+          {osHist.period.end.slice(0, 4)}: {osHist.periods.toLocaleString("sv-SE")} översålda perioder. Andelen som gick bättre
+          än OMX Stockholm PI, med 95 % konfidensintervall, och snittet i procentenheter, från den första dagen respektive
+          bekräftelse var uppfylld. {osHist.note} Historiken säger inget om hur det går nästa gång.
+        </p>
+        <div class="hist-wrap">
+          <table class="hist" data-hist="oversald">
+            <thead>
+              <tr>
+                <th scope="col">Fall</th>
+                <th scope="col" class="num">Perioder</th>
+                {osHist.horizons.map((k) => <th scope="col" class="num">Efter {k} dagar</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(osHist.groups).map(([g, s]) => (
+                <tr class:list={{ base: g === "utan_bekraftelse" }}>
+                  <th scope="row">{osHist.texts[g] ?? g}</th>
+                  <td class="num">{s.cases.toLocaleString("sv-SE")}</td>
+                  {osHist.horizons.map((k) => {
+                    const x = s[String(k)] as { n: number; better: number | null; ci: number | null; mean: number | null };
+                    return (
+                      <td class="num">
+                        {x && x.n > 0 && x.better !== null && x.mean !== null
+                          ? `${pctB(x.better)}${x.ci !== null ? ` ± ${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 0 }).format(x.ci * 100)}` : ""} · ${ppSigned(x.mean)}`
+                          : "–"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )
+  }
+
   {
     vcHist && vcHist.all && (
       <section class="history" aria-labelledby="swing-vcp">
@@ -1559,7 +1696,7 @@ const ppFmt = (v: number | null) =>
       else delete root.dataset.strategy;
       // Med strategin vald sorteras tabellen på rang (flest kriterier först) som standard. Cellerna har −rang,
       // så fallande ordning ger rang 1 först.
-      const rankKey = strategy === "bbrekyl" ? "bb-rank" : strategy === "vcp" ? "vc-rank" : "pb-rank";
+      const rankKey = strategy === "bbrekyl" ? "bb-rank" : strategy === "vcp" ? "vc-rank" : strategy === "oversald" ? "os-confirm" : "pb-rank";
       const rankTh = root.querySelector<HTMLElement>(`thead th[data-key="${rankKey}"]`);
       // Klicket görs alltid (två gånger om rangen redan var sorterad), så att ogiltiga kandidater hamnar sist.
       if (strategy && rankTh) {
@@ -1588,7 +1725,8 @@ const ppFmt = (v: number | null) =>
     setupSortable(root, undefined, (r) =>
       root.dataset.strategy === "pullback" ? (r.dataset.pbA === "1" ? 0 : 2) + (r.dataset.pbInvalid === "1" ? 1 : 0)
         : root.dataset.strategy === "bbrekyl" ? r.dataset.bbInvalid === "1"
-          : root.dataset.strategy === "vcp" ? r.dataset.vcInvalid === "1" : false);
+          : root.dataset.strategy === "vcp" ? r.dataset.vcInvalid === "1"
+            : root.dataset.strategy === "oversald" ? r.dataset.osInvalid === "1" : false);
     applyFilter();
     setupFullWidth(root);
     setupStickyHeader(root);
@@ -1797,6 +1935,13 @@ const ppFmt = (v: number | null) =>
     display: none;
   }
   .swing[data-strategy="vcp"] .col-vc {
+    display: table-cell;
+  }
+  /* Strategikolumnerna för Översåld med bekräftelse. */
+  .col-os {
+    display: none;
+  }
+  .swing[data-strategy="oversald"] .col-os {
     display: table-cell;
   }
   .warn-box {

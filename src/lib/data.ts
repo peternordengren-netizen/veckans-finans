@@ -112,6 +112,8 @@ export interface SwingRow {
     state: VcpState | null; levels: VcpLevels | null; bollinger?: PullbackBollinger;
     rank?: { rank: number; score: number; criteria: Record<string, boolean> }; today?: PullbackToday;
   };
+  /** Översåld med bekräftelse (scripts/oversald.py): bara för bolag som är översålda i fönstret; saknas annars. */
+  oversald?: OversaldPart;
   /** RSI(14) och Stoch RSI (3, 3, 14, 14) med varning för kandidaterna i strategierna (scripts/momentum.py); gårdagens
    *  stängning eller (checked_at satt) senaste kontrollen i dag. Null/saknas för övriga och i äldre filer. */
   momentum?: SwingMomentum | null;
@@ -248,6 +250,23 @@ export interface BbrekylRank {
     signal: boolean; r1?: boolean; r3?: boolean; r4?: boolean; room_r: number | null; has_resistance: boolean;
     upper_r: number | null; stop_atr: number | null; ma50_change_pct: number | null;
   };
+}
+/** Översåld med bekräftelse för ett bolag (scripts/oversald.py), med kontrollens läge och status i dag. */
+export interface OversaldPart {
+  state: {
+    first_oversold: string; last_oversold: string; top: number; top_day: string; low: number; low_day: string;
+    open: number; high: number; low_today: number; close: number; prev_open: number; prev_high: number;
+    prev_close: number; rsi2: number | null; rsi14: number | null; ma20: number | null; ma50: number | null; ma200: number;
+  };
+  confirmations: Record<string, boolean | null>;
+  confirmed: boolean;
+  levels: {
+    trigger: number; ref: number; stop: number; risk_pct: number | null; risk_atr: number | null; ma20: number | null;
+    r2: number | null; resistance: number | null; resistance_kind: string | null; resistance_r: number | null;
+  };
+  labels: string[];
+  bollinger?: PullbackBollinger;
+  today?: PullbackToday;
 }
 /** Utvärderingens jämförelse för A-läget: andel lyckade och dåliga, och snittet mot index efter 5 dagar. */
 export interface PullbackAEval {
@@ -408,6 +427,8 @@ export interface SwingView {
   bbrekylCriteria: Record<string, string>;
   /** Rangkriterierna för Momentum-utbrott (VCP) (tom i äldre filer). */
   vcpCriteria: Record<string, string>;
+  /** Bekräftelserna i Översåld med bekräftelse: nyckel och text; tomt i äldre filer. */
+  oversaldConfirmations: Record<string, string>;
   labels: Record<string, string>;
   /** Strategier i rullistan: namn och etiketterna som räknas som träff (saknas i äldre filer). */
   strategies: Record<string, { name: string; labels: string[] }>;
@@ -437,6 +458,13 @@ export interface SwingView {
         groups: Record<"followed" | "not_followed", Record<string, EventOutcome>>; note: string;
       };
       rough: boolean; note: string;
+    };
+    /** Översåld med bekräftelse (scripts/oversald.py): rörelsen mot index efter 3 och 5 dagar per bekräftelse, mot
+     *  översålda utan bekräftelse (saknas i äldre filer). */
+    oversald?: {
+      period: { start: string; end: string }; horizons: number[]; periods: number;
+      groups: Record<string, { cases: number } & Record<string, { n: number; better: number | null; ci: number | null; mean: number | null }>>;
+      texts: Record<string, string>; note: string;
     };
     /** Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py history): grov jämförelse (saknas i äldre filer). */
     insider?: {
@@ -556,6 +584,7 @@ export function loadLatestSwing(): SwingView | null {
       a_level_criteria?: Record<string, string>;
       bbrekyl_criteria?: Record<string, string>;
       vcp_criteria?: Record<string, string>;
+      oversald_confirmations?: Record<string, string>;
       strategies?: SwingView["strategies"];
       companies: SwingRow[];
       missing?: SwingMissing[];
@@ -568,6 +597,7 @@ export function loadLatestSwing(): SwingView | null {
     const pb = check?.pullback && check.pullback.swing_date === raw.date ? check.pullback : null;
     const bbs = check?.bbrekyl && check.bbrekyl.swing_date === raw.date ? check.bbrekyl : null;
     const vcs = check?.vcp && check.vcp.swing_date === raw.date ? check.vcp : null;
+    const oss = check?.oversald && check.oversald.swing_date === raw.date ? check.oversald : null;
     // Kontrollens rad för en strategi: läget mot banden och status i dag ersätter gårdagens läge.
     const merge = <T extends { levels: unknown | null }>(part: T | undefined, r: BollingerCheckRow | undefined): T | undefined => {
       if (!part?.levels || !r || !check) return part;
@@ -581,14 +611,16 @@ export function loadLatestSwing(): SwingView | null {
     const live = new Map((pb?.rows ?? []).map((r) => [r.ticker, r]));
     const liveBb = new Map((bbs?.rows ?? []).map((r) => [r.ticker, r]));
     const liveVcp = new Map((vcs?.rows ?? []).map((r) => [r.ticker, r]));
+    const liveOs = new Map((oss?.rows ?? []).map((r) => [r.ticker, r]));
     const rows = raw.companies.map((c) => {
       // RSI och Stoch RSI med dagens kurs (samma för båda strategierna).
-      const mom = (live.get(c.ticker) ?? liveBb.get(c.ticker) ?? liveVcp.get(c.ticker))?.momentum;
+      const mom = (live.get(c.ticker) ?? liveBb.get(c.ticker) ?? liveVcp.get(c.ticker) ?? liveOs.get(c.ticker))?.momentum;
       return {
         ...c,
         pullback: merge(c.pullback, live.get(c.ticker)),
         bbrekyl: merge(c.bbrekyl, liveBb.get(c.ticker)),
         vcp: merge(c.vcp, liveVcp.get(c.ticker)),
+        ...(c.oversald ? { oversald: merge(c.oversald, liveOs.get(c.ticker)) } : {}),
         ...(mom && check ? { momentum: { ...mom, checked_at: check.checked_at } } : {}),
       };
     });
@@ -603,6 +635,7 @@ export function loadLatestSwing(): SwingView | null {
       aLevelCriteria: raw.a_level_criteria ?? {},
       bbrekylCriteria: raw.bbrekyl_criteria ?? {},
       vcpCriteria: raw.vcp_criteria ?? {},
+      oversaldConfirmations: raw.oversald_confirmations ?? {},
       labels: raw.labels,
       strategies: raw.strategies ?? {},
       rows,
@@ -613,11 +646,11 @@ export function loadLatestSwing(): SwingView | null {
         ? withSectorNames(check.intraday_events)
         : null,
       insider: IS_MOCK ? null : loadInsider(),
-      bollingerCheck: (pb || bbs || vcs) && check
+      bollingerCheck: (pb || bbs || vcs || oss) && check
         ? {
           checked_at: check.checked_at, delay_note: check.delay_note,
-          candidates: (pb?.candidates ?? 0) + (bbs?.candidates ?? 0) + (vcs?.candidates ?? 0),
-          rows: (pb?.rows.length ?? 0) + (bbs?.rows.length ?? 0) + (vcs?.rows.length ?? 0),
+          candidates: (pb?.candidates ?? 0) + (bbs?.candidates ?? 0) + (vcs?.candidates ?? 0) + (oss?.candidates ?? 0),
+          rows: (pb?.rows.length ?? 0) + (bbs?.rows.length ?? 0) + (vcs?.rows.length ?? 0) + (oss?.rows.length ?? 0),
         }
         : null,
       history,
@@ -1427,6 +1460,8 @@ export interface BollingerCheck {
   bbrekyl?: BollingerStrategySection | null;
   /** Samma avsnitt för Momentum-utbrott (VCP) (saknas i äldre filer). */
   vcp?: BollingerStrategySection | null;
+  /** Samma avsnitt för Översåld med bekräftelse (saknas i äldre filer). */
+  oversald?: BollingerStrategySection | null;
   /** Negativa händelser i sektorn under dagen (scripts/events.py intraday); saknas i äldre filer, null vid fel. */
   intraday_events?: IntradayEvents | null;
 }

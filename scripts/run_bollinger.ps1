@@ -105,7 +105,8 @@ if ($data.insider -and $data.insider.notice) {
 $strategies = @(
     @{ Name = "Pullback i trend"; Section = $data.pullback },
     @{ Name = "Rekyl efter Bollingerutbrott"; Section = $data.bbrekyl },
-    @{ Name = "Momentum-utbrott (VCP)"; Section = $data.vcp }
+    @{ Name = "Momentum-utbrott (VCP)"; Section = $data.vcp },
+    @{ Name = "Översåld med bekräftelse"; Section = $data.oversald }
 )
 $statusParts = @()
 $upperParts = @()

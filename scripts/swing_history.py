@@ -54,6 +54,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bbrekyl  # noqa: E402
 import events  # noqa: E402
 import insider_sell  # noqa: E402
+import oversald  # noqa: E402
 import vcp  # noqa: E402
 import levels  # noqa: E402
 import pullback  # noqa: E402
@@ -235,6 +236,9 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
     pb_sr: dict[str, list[dict]] = {"with": [], "without": []}
     # Rangordningen (scripts/ranking.py): fallen som startar samma dag rangordnas; topp N per dag mot övriga.
     pb_ranked: dict[date, list[dict]] = defaultdict(list)
+    # Översåld med bekräftelse (scripts/oversald.py): de senaste oversald.HISTORY_YEARS åren, ett fall per period.
+    os_first = days[max(0, len(days) - 1 - 252 * oversald.HISTORY_YEARS)]
+    os_cases: list[tuple[list, list[float], list[dict]]] = []
     # A-läget (pullback.a_level, utan rapportkravet): samma fall uppdelade på A-läge och övriga, med utfallet mot stopp
     # och 2R och rörelsen mot index efter A_HORIZONS dagar från rekyldagens stängning.
     pb_a: dict[str, list[dict]] = {"a": [], "others": []}
@@ -258,6 +262,12 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
         busy_until, busy_filtered, busy_bb = -1, -1, -1
         busy_rule = {k: -1 for k in bb_variants}
         vols = [x.volume for x in b]
+        bdays = [x.day for x in b]
+        s0 = next((k for k, d in enumerate(bdays) if d >= os_first), None)
+        if s0 is not None:
+            os_cases.append((bdays, c, oversald.history_cases(bdays, o, h, lo, c, vols,
+                                                              [m["atr_pct"] if m else None for m in ms], s0,
+                                                              len(b) - 1)))
         for i, m in enumerate(ms):
             bb_labels: list[str] = []
             if m is not None and start_day <= m["day"] <= end_day:
@@ -386,6 +396,18 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
         # Insynsförsäljning utan dålig nyhet (scripts/insider_sell.py): kursen mot index efter 1, 3, 5 och 20 dagar,
         # med och utan stort fall i nyhetsfönstret, grov jämförelse.
         "insider": insider_sell.history(bars, instruments, insider_rows or []),
+        # Översåld med bekräftelse: rörelsen mot index efter 3 och 5 dagar per bekräftelse (scripts/oversald.py).
+        "oversald": {
+            "period": {"start": os_first.isoformat(), "end": days[-1].isoformat()},
+            "horizons": list(oversald.HISTORY_HORIZONS),
+            "periods": sum(len(k) for _, _, k in os_cases),
+            "groups": oversald.history_outcomes(os_cases, idx),
+            "texts": dict(oversald.HISTORY_GROUPS),
+            "note": "Ett fall per översåld period och bolag (RSI(2) under 10 eller RSI(14) under 30 de 5 senaste dagarna "
+                    "och kurs över 200 MA), mätt från den första dagen bekräftelsen var uppfylld. Nyhetskontrollen saknas "
+                    "bakåt och prövas inte, så \"bekräftad\" kräver två av de fyra övriga. Andelen = andelen som gick "
+                    "bättre än index. Dagens bevakningslista (överlevnadsbias), fallen överlappar i tid, utan courtage.",
+        },
         # Rekyl efter Bollingerutbrott: hur ofta 2R nåddes före stoppet (rekylens lägsta low) och tvärtom.
         "bbrekyl": {
             "thresholds": {**pullback.THRESHOLDS, **bbrekyl.THRESHOLDS},

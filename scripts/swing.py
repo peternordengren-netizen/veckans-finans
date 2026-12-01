@@ -62,6 +62,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bbrekyl  # noqa: E402
 import levels  # noqa: E402
 import momentum  # noqa: E402
+import oversald  # noqa: E402
 import peaks  # noqa: E402
 import vcp  # noqa: E402
 import pullback  # noqa: E402
@@ -105,12 +106,14 @@ LABELS = {
     **pullback.LABELS,
     **bbrekyl.LABELS,
     **{k: v for k, v in vcp.LABELS.items() if k in vcp.ACTIVE_LABELS},
+    **oversald.LABELS,
 }
 # Strategier i rullistan: namn och etiketterna som räknas som träff (scripts/pullback.py).
 STRATEGIES = {
     "pullback": {"name": "Pullback i trend", "labels": list(pullback.LABELS)},
     "bbrekyl": {"name": "Rekyl efter Bollingerutbrott", "labels": list(bbrekyl.LABELS)},
     "vcp": {"name": "Momentum-utbrott (VCP)", "labels": list(vcp.ACTIVE_LABELS)},
+    "oversald": {"name": "Översåld med bekräftelse", "labels": list(oversald.LABELS)},
 }
 
 
@@ -303,11 +306,37 @@ def upcoming_reports(today: date, days: int = pullback.A_THRESHOLDS["report_days
     return out
 
 
+def oversald_context(today: date, instruments: dict[str, Instrument], raw_dirs: list[Path] | None = None,
+                     events_dir: Path | None = None, days: int = 45) -> dict:
+    """Underlaget för nyhetskontrollen i Översåld med bekräftelse (oversald.negative_news): bolagens egna
+    pressmeddelanden och de negativa händelserna i sektorn de senaste `days` dagarna."""
+    import events
+    from validate import RAW_DIR
+
+    since = datetime.combine(today - timedelta(days=days), time(0, 0), STOCKHOLM)
+    until = datetime.combine(today, time(23, 59), STOCKHOLM)
+    news = events.company_news(raw_dirs or [RAW_DIR, DATA_DIR / "morning" / "raw"], instruments, since, until)
+    neg: dict[str, list[str]] = {}
+    ev_dir = events_dir or events.EVENTS_DIR
+    for p in sorted(ev_dir.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json")) if ev_dir.exists() else []:
+        if p.stem < (today - timedelta(days=days)).isoformat():
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for e in data.get("events", []):
+            if e.get("direction") == "ned":
+                neg.setdefault(e["ticker"], []).append(data.get("as_of") or p.stem)
+    return {"news": news, "negative_events": neg}
+
+
 def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: dict[str, list[Bar]],
           reports: dict[str, dict], records: dict[str, dict] | None = None,
-          report_soon: set[str] | None = None) -> dict:
+          report_soon: set[str] | None = None, os_context: dict | None = None) -> dict:
     """Swingfilen. records = rekordnivåerna per bolag (peaks.load_records); utan dem bara 52v-flaggorna.
-    report_soon = bolag med rapport de närmaste dagarna (upcoming_reports; None = okänt), för A-läget."""
+    report_soon = bolag med rapport de närmaste dagarna (upcoming_reports; None = okänt), för A-läget.
+    os_context = underlaget för nyhetskontrollen i Översåld med bekräftelse (oversald_context; None = okänd)."""
     active = priced(instruments, today)
     delisted = [{"ticker": t, "name": i.namn, "last_day": i.avnoterad.isoformat(), "source": i.avnoterad_kalla}
                 for t, i in sorted(instruments.items(), key=lambda x: x[1].namn) if t not in active]
@@ -370,6 +399,7 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
             crit = ranking.criteria(meas)
             pb["rank"] = {"rank": None, "score": sum(crit.values()), "criteria": crit, "measures": meas}
         bb = bb_strategy(b, o, h, lo, c, i, atr, rep)
+        osd = oversald_strategy(b, o, h, lo, c, i, atr, sr, t, reports, os_context)
         # Momentum-utbrott (VCP): RS-percentilen jämförs mot alla bolag, så måtten räknas efter loopen.
         vcp_input[t] = (o, h, lo, c, [x.volume for x in b], i, atr)
         # RSI(14) och Stoch RSI för strategivyerna (scripts/momentum.py), bara för kandidaterna; ingen påverkan på
@@ -388,7 +418,8 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
             "sr": sr,
             # Kursens läge mot 52v-högsta och rekordnivån (scripts/peaks.py): information, ingen påverkan på rang.
             "peaks": peaks.flags(b, i, (records or {}).get(t)),
-            "labels": labels + bbrekyl.labels(bb["state"]),
+            **({"oversald": osd} if osd else {}),
+            "labels": labels + bbrekyl.labels(bb["state"]) + (osd["labels"] if osd else []),
         })
     companies.sort(key=lambda c: c["name"])
     vcp_strategy(companies, vcp_input)
@@ -407,9 +438,11 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
                        "bbrekyl": {**bbrekyl.THRESHOLDS, "ranking": dict(bbrekyl.RANK_THRESHOLDS)},
                        "momentum": dict(momentum.THRESHOLDS),
                        "vcp": {**vcp.THRESHOLDS, "ranking": dict(vcp.RANK_THRESHOLDS)},
+                       "oversald": dict(oversald.THRESHOLDS),
                        "peaks": dict(peaks.THRESHOLDS)},
         "ranking_criteria": dict(ranking.CRITERIA),
         "a_level_criteria": dict(pullback.A_CRITERIA),
+        "oversald_confirmations": dict(oversald.CONFIRMATIONS),
         "bbrekyl_criteria": dict(bbrekyl.CRITERIA),
         "vcp_criteria": dict(vcp.CRITERIA),
         "labels": dict(LABELS),  # en kopia: filen får inte dela modulens dict
@@ -467,6 +500,27 @@ def vcp_strategy(companies: list[dict], vcp_input: dict[str, tuple]) -> None:
     vcp.rank(entries)
     for e in entries:
         e["_c"]["vcp"]["rank"]["rank"] = e["rank"]
+
+
+def oversald_strategy(b: list[Bar], o: list[float], h: list[float], lo: list[float], c: list[float], i: int,
+                      atr: float | None, sr: dict | None, ticker: str, reports: dict[str, dict],
+                      os_context: dict | None) -> dict | None:
+    """Översåld med bekräftelse (scripts/oversald.py) för ett bolag: steg 1, bekräftelserna och nivåerna; None när
+    bolaget inte är översålt i fönstret."""
+    rsi2, rsi14 = rsi(c, 2), rsi(c, 14)
+    days = [x.day for x in b]
+    st = oversald.state(days, o, h, lo, c, rsi2, rsi14, i)
+    if st is None:
+        return None
+    zs = levels.summary(h, lo, c[i], i, atr, None, None, None, zones_only=True) if atr else None
+    sup = (zs or {}).get("support")
+    neg = (oversald.negative_news(ticker, st["top_day"], os_context["news"], reports, os_context["negative_events"])
+           if os_context is not None else None)
+    conf = oversald.confirmations(st, h, lo, c, [x.volume for x in b], rsi14, i, atr,
+                                  sup["dist_atr"] if sup else None, neg)
+    return {"state": {k: v for k, v in st.items() if k != "top_index"}, "confirmations": conf,
+            "confirmed": oversald.confirmed(conf), "levels": oversald.levels_of(st, atr, (sr or {}).get("resistance")),
+            "labels": oversald.labels(st, conf)}
 
 
 def bb_strategy(b: list[Bar], o: list[float], h: list[float], lo: list[float], c: list[float], i: int,
@@ -536,7 +590,8 @@ def main(argv: list[str] | None = None, fetch: BarFetcher = yahoo_bars, now: dat
     instruments = load_instruments()
     tickers = [i.yahoo_ticker for i in priced(instruments, today).values()]
     bars = fetch([*tickers, INDEX_TICKER], today - timedelta(days=HISTORY_DAYS), today - timedelta(days=1))
-    data = build(today, now, instruments, bars, latest_reports(today), peaks.load_records(), upcoming_reports(today))
+    data = build(today, now, instruments, bars, latest_reports(today), peaks.load_records(), upcoming_reports(today),
+                 oversald_context(today, instruments))
     out = write(data, instruments)
     if out is None:
         return 1

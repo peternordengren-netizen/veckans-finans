@@ -157,6 +157,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "oversald": {
+          "type": "object",
+          "description": "Trösklar för Översåld med bekräftelse (scripts/oversald.py THRESHOLDS); saknas i äldre filer."
+        },
         "a_level": {
           "type": "object",
           "description": "Trösklar för A-läget i Pullback i trend (scripts/pullback.py A_THRESHOLDS); saknas i äldre filer."
@@ -302,6 +306,11 @@
     "bbrekyl_criteria": {
       "type": "object",
       "description": "Rangkriterierna för Rekyl efter Bollingerutbrott (scripts/bbrekyl.py CRITERIA); saknas i äldre filer.",
+      "additionalProperties": {"type": "string"}
+    },
+    "oversald_confirmations": {
+      "type": "object",
+      "description": "Bekräftelserna i Översåld med bekräftelse: nyckel och text (scripts/oversald.py CONFIRMATIONS); saknas i äldre filer.",
       "additionalProperties": {"type": "string"}
     },
     "a_level_criteria": {
@@ -842,6 +851,19 @@
           "bb_upper_pct": {
             "$ref": "#/$defs/num",
             "description": "Stängningen mot övre Bollingerbandet i procent (saknas i äldre filer)."
+          },
+          "oversald": {
+            "type": "object",
+            "description": "Översåld med bekräftelse (scripts/oversald.py): steg 1 (state), bekräftelserna (true/false; null = okänt), bekräftad (minst två) och nivåerna. Bara för bolag som är översålda i fönstret; saknas annars och i äldre filer.",
+            "additionalProperties": false,
+            "required": ["state", "confirmations", "confirmed", "levels", "labels"],
+            "properties": {
+              "state": {"type": "object"},
+              "confirmations": {"type": "object", "additionalProperties": {"type": ["boolean", "null"]}},
+              "confirmed": {"type": "boolean"},
+              "levels": {"type": "object"},
+              "labels": {"type": "array", "items": {"type": "string"}}
+            }
           },
           "peaks": {
             "type": "array",
