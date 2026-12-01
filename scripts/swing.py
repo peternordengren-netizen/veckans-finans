@@ -85,6 +85,7 @@ SWING_DIR = DATA_DIR / "swing"
 RESULTS_DIR = DATA_DIR / "results"
 HISTORY_DAYS = 400  # samma hämtning som morgonrapporten
 MIN_BARS = 51
+UPCOMING_MAX_AGE = 4  # data/calendar/upcoming.json (Yahoos rapportdatum) får vara högst så här många dagar gammal
 MARKET_CLOSE = time(17, 30)
 THRESHOLDS = {"volume_ratio": 2.0, "rsi2_low": 10.0, "rsi2_high": 90.0, "report_days": 5}
 CROSS_DAYS = 10  # golden/death cross: korsningen högst så många handelsdagar bakåt (gårdagen = dag 0)
@@ -266,25 +267,39 @@ def priced(instruments: dict[str, Instrument], today: date) -> dict[str, Instrum
 
 def upcoming_reports(today: date, days: int = pullback.A_THRESHOLDS["report_days"],
                      calendar_dir: Path | None = None) -> set[str] | None:
-    """Bolag med rapport enligt rapportkalendern (data/calendar/<vecka>.json) de `days` närmaste handelsdagarna från
-    och med today; None när en vecka i fönstret saknar kalender (A-lägets rapportkrav blir då inte uppfyllt)."""
+    """Bolag med rapport de `days` närmaste handelsdagarna från och med today: rapportkalendern
+    (data/calendar/<vecka>.json), och för en vecka utan kalender Yahoos kommande rapportdatum ur morgonens hämtning
+    (data/calendar/upcoming.json, högst UPCOMING_MAX_AGE dagar gammal och täcker dagarna). None när ingen av dem
+    täcker fönstret (A-lägets rapportkrav blir då inte uppfyllt)."""
     cal_dir = calendar_dir or DATA_DIR / "calendar"
     want, d = [], today
     while len(want) < days:
         if d.weekday() < 5 and d not in non_business_days(d.year):
             want.append(d.isoformat())
         d += timedelta(days=1)
+    week = lambda x: f"{date.fromisoformat(x).isocalendar()[0]}-W{date.fromisoformat(x).isocalendar()[1]:02d}"  # noqa: E731
     out: set[str] = set()
-    for wk in sorted({f"{date.fromisoformat(x).isocalendar()[0]}-W{date.fromisoformat(x).isocalendar()[1]:02d}"
-                      for x in want}):
+    uncovered: list[str] = []
+    for wk in sorted({week(x) for x in want}):
         p = cal_dir / f"{wk}.json"
-        if not p.exists():
-            return None
         try:
-            cal = json.loads(p.read_text(encoding="utf-8"))
+            cal = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
         except (OSError, ValueError):
-            return None
+            cal = None
+        if cal is None:
+            uncovered += [x for x in want if week(x) == wk]
+            continue
         out |= {e["ticker"] for e in cal.get("events", []) if e.get("kind") == "rapport" and e.get("date") in want}
+    if uncovered:
+        p = cal_dir / "upcoming.json"
+        try:
+            up = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+        except (OSError, ValueError):
+            up = None
+        if (up is None or date.fromisoformat(up["from"]) < today - timedelta(days=UPCOMING_MAX_AGE)
+                or up["from"] > min(uncovered) or up["to"] < max(uncovered)):
+            return None
+        out |= {t for t, ds in up.get("reports", {}).items() if set(ds) & set(uncovered)}
     return out
 
 

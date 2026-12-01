@@ -96,6 +96,18 @@ def test_upcoming_reports(tmp_path):
     assert swing.upcoming_reports(date(2026, 1, 2), calendar_dir=tmp_path) == {"ALFA", "GAMMA"}
 
 
+def test_upcoming_reports_falls_back_to_yahoo_dates(tmp_path):
+    # Torsdag 8 jan: fönstret 8, 9, 12, 13 och 14 jan; vecka 3 saknar kalender, Yahoos datum täcker den.
+    (tmp_path / "2026-W02.json").write_text(json.dumps({"events": [
+        {"ticker": "ALFA", "date": "2026-01-09", "kind": "rapport"}]}), encoding="utf-8")
+    up = {"from": "2026-01-07", "to": "2026-01-28", "reports": {"BETA": ["2026-01-13"], "GAMMA": ["2026-01-15"]}}
+    (tmp_path / "upcoming.json").write_text(json.dumps(up), encoding="utf-8")
+    assert swing.upcoming_reports(date(2026, 1, 8), calendar_dir=tmp_path) == {"ALFA", "BETA"}
+    # För gammal hämtning: okänt.
+    (tmp_path / "upcoming.json").write_text(json.dumps({**up, "from": "2026-01-01"}), encoding="utf-8")
+    assert swing.upcoming_reports(date(2026, 1, 8), calendar_dir=tmp_path) is None
+
+
 def test_fill_a_level_and_summary(tmp_path):
     b = a_case()
     d0 = b[-1].day

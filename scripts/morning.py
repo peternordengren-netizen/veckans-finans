@@ -291,6 +291,26 @@ def _prune_morning_raw(today: date, morning_raw: Path | None = None, complete=No
 
 
 FETCH_FAILED = "fetch.py: alla källor fallerade"
+UPCOMING_DAYS = 21  # data/calendar/upcoming.json: Yahoos rapportdatum så här många dagar framåt
+
+
+def write_upcoming(seen: dict[str, list[date]], instruments: dict[str, Instrument], today: date,
+                   now: datetime) -> None:
+    """Yahoos kommande rapportdatum de närmaste UPCOMING_DAYS dagarna per bolag (ur rapportkalenderns anrop, inga egna)
+    till data/calendar/upcoming.json. Fel här stoppar inte morgonrapporten."""
+    try:
+        by_yahoo = {i.yahoo_ticker: t for t, i in instruments.items()}
+        last = today + timedelta(days=UPCOMING_DAYS)
+        reports = {by_yahoo[yt]: sorted(d.isoformat() for d in ds if today <= d <= last)
+                   for yt, ds in seen.items() if yt in by_yahoo}
+        out = DATA_DIR / "calendar" / "upcoming.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"schema_version": 1, "generated_at": now.isoformat(timespec="seconds"),
+                                   "from": today.isoformat(), "to": last.isoformat(), "source": "Yahoo",
+                                   "reports": {t: v for t, v in sorted(reports.items()) if v}},
+                                  ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001
+        print(f"Kommande rapportdatum kunde inte skrivas: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
 def fetch_local(today: date) -> list[str]:
@@ -351,7 +371,17 @@ def main(argv: list[str] | None = None, fetch_bars: BarFetcher = yahoo_bars,
 
     # Rapportkalendern för veckan skrivs om, med både Actions- och den lokala rådatan.
     week = _iso_week(today)
-    calendar = report_calendar.build(week, RAW_DIR, instruments, today, now, get_dates)
+    # Yahoos kommande rapportdatum sparas också för de närmaste veckorna (data/calendar/upcoming.json, samma anrop),
+    # för A-lägets rapportkrav när fönstret sträcker sig in i nästa vecka (swing.upcoming_reports).
+    seen_dates: dict[str, list[date]] = {}
+
+    def get_dates_rec(yt: str) -> list[date]:
+        ds = get_dates(yt)
+        seen_dates[yt] = list(ds)
+        return ds
+
+    calendar = report_calendar.build(week, RAW_DIR, instruments, today, now, get_dates_rec)
+    write_upcoming(seen_dates, instruments, today, now)
     cal_res = report_calendar.validate_calendar(calendar, week, instruments, RAW_DIR)
     if cal_res.errors:
         errors += [f"kalender: {e}" for e in cal_res.errors]
