@@ -674,6 +674,24 @@ ungefär en fjärdedel av fallen, och de fallen gick bättre än genomsnittet. V
 osäkerheten är för stor för att skilja den från rekyler utan vändsignal. Fallen är dessutom inte oberoende, eftersom
 många infaller samma dagar.
 
+**A-läge** (`pullback.a_level`, `a_level` per kandidat i swingfilen): nivån överst i strategin, för kandidater som
+uppfyller alla fem kraven:
+
+1. Kursen (justerad stängning) upp 15–50 % mot för 126 handelsdagar (6 månader) sedan.
+2. Minst 8 % under både 52v-högsta och rekordnivån (högsta stängningen de 52 veckorna respektive någonsin, dagen
+   inräknad; rekordnivån ur `data/peaks/records.json`, annars den högsta stängningen i den hämtade kurshistoriken).
+3. Stängningen 2–5 % under den högsta stängningen de 5 handelsdagarna före ("senaste toppen"), toppen 1–5 dagar bort.
+4. Lägre snittomsättning under nedgången (dagarna efter toppen) än de 20 handelsdagarna fram till toppen.
+5. Ingen rapport enligt rapportkalendern de 5 närmaste handelsdagarna (dagen sidan gäller och 4 till; saknas
+   kalendern för en vecka i fönstret räknas kravet som ej uppfyllt).
+
+Med strategin vald visas A-lägena överst och övriga kandidater hopfällda under ("Visa övriga kandidater"); utan
+A-läge visas alla. Muspekaren över "A-läge" visar kraven med ✓/✗ och mätvärdena. A-läget påverkar inte rangen.
+Historiken (`a_level` under `pullback` i `history.json`) delar upp samma fall på A-läge och övriga, med 2R eller
+stoppet först och rörelsen mot index efter 5 och 20 dagar; rapportkravet prövas inte där (historiken saknar
+kalendern). Utvärderingen (`pullback_a` i sammanställningen) jämför andel lyckade och dåliga och snittet mot index
+efter 5 dagar; ögonblicksbilder från före A-läget fylls i efterhand med samma regler (`a_level_filled`).
+
 #### RSI och Stoch RSI i strategivyerna (`scripts/momentum.py`)
 
 I båda strategierna visar kolumnen Ingång RSI(14) och Stoch RSI (3, 3, 14, 14) som %K/%D. ⚠ visas när RSI(14) är

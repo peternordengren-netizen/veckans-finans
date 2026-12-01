@@ -66,6 +66,12 @@ uppmaning och säger inget säkert om hur det går nästa gång.
    ("events_outcomes") delar upp på Claudes klass (bolagsspecifik, branschgemensam, ej bedömd), för alla kollegor utan
    eget pressmeddelande och för dem som följde med samma dag.
 
+6. A-läget i Pullback i trend (scripts/pullback.py a_level): "a_level" per fall (True/False; None för bolag som inte
+   är Pullback-kandidater). Ögonblicksbilder från före A-läget fylls i efterhand med samma regler ur kurserna,
+   rekordnivåerna och rapportkalendern (a_level_filled = true). Sammanställningen ("pullback_a"): andel lyckade och
+   dåliga och snittet mot index efter 5 dagar för uppgångar i A-läge mot övriga Pullback-uppgångar, samma urval som
+   de lyckade fallen (full uppföljning, ett fall per uppgång).
+
 Underlaget sparas bara i rådatarepot (data/raw/swing_eval/): <signaldag>.json per ögonblicksbild, summary.json,
 events/<händelsedag>.json och notes/<vecka>.json. Kända begränsningar: dagens bevakningslista (överlevnadsbias), fallen överlappar i tid och är inte
 oberoende, utan courtage.
@@ -224,6 +230,9 @@ def entry_of(c: dict, swing: dict, strong: dict[str, list[str]], yahoo: str | No
         "r": round(r, 4) if r else None, "r_from": r_from, "close": close,
         "support_r": in_r(dist("support")), "resistance_r": in_r(dist("resistance")),
         "report_5d": ds is not None and 0 <= ds < REPORT_DAYS,
+        # A-läget (pullback.a_level); saknas nyckeln fylls det i efterhand (fill_a_level).
+        **({"a_level": bool(((c.get("pullback") or {}).get("a_level") or {}).get("ok"))}
+           if "pullback" in strategies and "a_level" in (c.get("pullback") or {}) else {}),
         "follow": {},
     }
 
@@ -251,6 +260,8 @@ def features(e: dict, th: dict = FEATURE_THRESHOLDS) -> list[str]:
         f.append(f"sektor:{e['sector']}")
     if e["report_5d"]:
         f.append("rapport:5d")
+    if e.get("a_level"):
+        f.append("pullback:a-lage")
     return f
 
 
@@ -272,6 +283,7 @@ def feature_texts(swing: dict, sectors: dict[str, str], th: dict = FEATURE_THRES
         "stoch:hog": f"Stoch RSI minst {th['stoch_high']}", "stoch:lag": f"Stoch RSI högst {th['stoch_low']}",
         "stod:nara": f"Stöd inom {n(th['support_r'])} R", "motstand:langt": f"Motstånd minst {n(th['resistance_r'])} R bort",
         "rapport:5d": f"Rapport de senaste {REPORT_DAYS} handelsdagarna",
+        "pullback:a-lage": "A-läge (Pullback i trend)",
     })
     out.update({f"sektor:{k}": f"Sektor: {v}" for k, v in sectors.items()})
     return out
@@ -728,6 +740,13 @@ def summary(snaps: list[dict], now: datetime) -> dict:
                              | {**success_info(w),
                                 "follow": {k: w["follow"][k] for k in sorted(w["follow"]) if int(k) <= SUCCESS_DAYS}})
     successes.sort(key=lambda x: (x["day"], x["name"]), reverse=True)
+    # A-läget i Pullback i trend mot övriga Pullback-uppgångar (samma urval som de lyckade fallen).
+    pb_rows = [r for r in decided_rows if "pullback" in r["strategies"] and r.get("a_level") is not None]
+    pullback_a = {}
+    for g, grp in (("a", [r for r in pb_rows if r["a_level"]]), ("others", [r for r in pb_rows if not r["a_level"]])):
+        v5 = [r["follow"]["5"]["vs_index_pp"] for r in grp if "5" in r["follow"]]
+        pullback_a[g] = {**_rates(grp), "vs_index_5": round(sum(v5) / len(v5), 2) if v5 else None, "n5": len(v5)}
+    pullback_a["filled"] = sum(bool(r.get("a_level_filled")) for r in pb_rows)
     recent_first = (date.fromisoformat(last_day) - timedelta(days=SIMILAR_DAYS)).isoformat() if last_day else ""
     recent = [x for x in decided if x["day"] >= recent_first]
     by_regime = {}
@@ -810,6 +829,7 @@ def summary(snaps: list[dict], now: datetime) -> dict:
         "sector_recent": {"since": recent_first, "sectors": {k: _rates(v) for k, v in sorted(by_sector.items())}},
         # Kandidaternas utfall vecka för vecka (marknadstecken i Swing och i måndagens text).
         "weekly_outcomes": weekly_outcomes(decided),
+        "pullback_a": pullback_a,
         "success_recent": {"since": recent_first, "all": _rate(recent),
                            "by_regime": {k: _rate(v) for k, v in sorted(by_regime.items())},
                            "by_strategy": {k: _rate(v) for k, v in by_strategy.items()}},
@@ -945,6 +965,10 @@ def update(swing_files: list[dict], bars: dict, instruments: dict, now: datetime
         if s0 is not None and "oversold" not in s0 and bars.get(INDEX_TICKER):
             s0["oversold"] = oversold(sw, bars, yahoo)
             s0["oversold_of"] = len(sw["companies"])
+    if eval_dir == EVAL_DIR:  # rekordnivåerna och kalendern bara för den riktiga utvärderingen (inte i test)
+        import peaks
+
+        fill_a_level(snaps.values(), bars, peaks.load_records())
     last = max((b.day for b in bars.get(INDEX_TICKER, [])), default=None)
     for s in snaps.values():
         if (s.get("market") or {}).get("version") != MARKET_VERSION:
@@ -962,6 +986,37 @@ def update(swing_files: list[dict], bars: dict, instruments: dict, now: datetime
     ev_snaps, ev_changed = update_events(bars, yahoo, eval_dir, ev_src, keep_open)
     summ["events_outcomes"] = events_outcomes(ev_snaps)
     return all_snaps, summ, save(all_snaps, summ, eval_dir) + ev_changed
+
+
+def fill_a_level(snaps, bars: dict, records: dict[str, dict], calendar_dir: Path | None = None) -> int:
+    """A-läget i efterhand för Pullback-fall i ögonblicksbilder från före A-läget (nyckeln saknas): samma regler
+    (pullback.a_level) på signaldagen, med rapportkalendern för dagen sidan gällde (swing_date). Markeras
+    a_level_filled. Returnerar antal ifyllda."""
+    import pullback
+    import swing
+
+    n = 0
+    for s in snaps:
+        todo = [e for e in s["entries"] if "pullback" in e["strategies"] and "a_level" not in e]
+        if not todo:
+            continue
+        d0 = date.fromisoformat(s["day"])
+        soon = swing.upcoming_reports(date.fromisoformat(s["swing_date"]), calendar_dir=calendar_dir) \
+            if s.get("swing_date") else None
+        for e in todo:
+            b = [x for x in bars.get(e.get("yahoo_ticker") or "", []) if x.day <= d0]
+            if not b or b[-1].day != d0:
+                continue
+            al = pullback.a_level(b, len(b) - 1, records.get(e["ticker"]),
+                                  None if soon is None else e["ticker"] in soon)
+            if al is None:
+                continue
+            e["a_level"], e["a_level_filled"] = al["ok"], True
+            if al["ok"] and "pullback:a-lage" not in e.get("features", []):
+                e.setdefault("features", []).append("pullback:a-lage")
+                s.setdefault("feature_texts", {})["pullback:a-lage"] = "A-läge (Pullback i trend)"
+            n += 1
+    return n
 
 
 # --- Händelser i sektorn: kollegornas uppföljning --------------------------------------------------

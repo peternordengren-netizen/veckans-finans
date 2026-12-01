@@ -12,8 +12,9 @@ import { compareValues } from "./signals";
 export function setupSortable(
   root: HTMLElement,
   onSort?: () => void,
-  /** Rader som alltid sorteras sist, oavsett kolumn och riktning (t.ex. ogiltiga kandidater i Swing). */
-  sortLast?: (r: HTMLTableRowElement) => boolean,
+  /** Rader som alltid sorteras sist, oavsett kolumn och riktning (t.ex. ogiltiga kandidater i Swing). Ett tal ger
+   *  grupper i stigande ordning (t.ex. A-läget först i Pullback i trend). */
+  sortLast?: (r: HTMLTableRowElement) => boolean | number,
 ): void {
   const tbody = root.querySelector("tbody")!;
   const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>("tr"));
@@ -32,7 +33,7 @@ export function setupSortable(
       };
       // Lika värden ordnas efter bolagsnamn, så att ordningen alltid blir densamma.
       const name = (r: HTMLTableRowElement) => (r.children[0] as HTMLElement).dataset.v ?? "";
-      const last = (r: HTMLTableRowElement) => (sortLast?.(r) ? 1 : 0);
+      const last = (r: HTMLTableRowElement) => Number(sortLast?.(r) ?? 0);
       rows.sort((a, b) => last(a) - last(b) || compareValues(value(a), value(b), ascending)
         || compareValues(name(a), name(b), true));
       tbody.append(...rows);

@@ -157,6 +157,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "a_level": {
+          "type": "object",
+          "description": "Trösklar för A-läget i Pullback i trend (scripts/pullback.py A_THRESHOLDS); saknas i äldre filer."
+        },
         "pullback": {
           "type": "object",
           "description": "Trösklar för strategin Pullback i trend (scripts/pullback.py THRESHOLDS); saknas i äldre filer.",
@@ -298,6 +302,11 @@
     "bbrekyl_criteria": {
       "type": "object",
       "description": "Rangkriterierna för Rekyl efter Bollingerutbrott (scripts/bbrekyl.py CRITERIA); saknas i äldre filer.",
+      "additionalProperties": {"type": "string"}
+    },
+    "a_level_criteria": {
+      "type": "object",
+      "description": "A-lägets krav i Pullback i trend: nyckel och text (scripts/pullback.py A_CRITERIA); saknas i äldre filer.",
       "additionalProperties": {"type": "string"}
     },
     "ranking_criteria": {
@@ -556,6 +565,17 @@
                   "r3": {
                     "type": "number"
                   }
+                }
+              },
+              "a_level": {
+                "type": ["object", "null"],
+                "description": "A-läget (scripts/pullback.py a_level): ok när alla krav är uppfyllda; ingen påverkan på rangen. null med för kort historik; bara när levels finns; saknas i äldre filer.",
+                "additionalProperties": false,
+                "required": ["ok", "criteria", "measures"],
+                "properties": {
+                  "ok": {"type": "boolean"},
+                  "criteria": {"type": "object", "additionalProperties": {"type": ["boolean", "null"]}},
+                  "measures": {"type": "object"}
                 }
               },
               "rank": {

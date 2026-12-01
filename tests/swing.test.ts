@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   decidedShareText, isPullbackLabel, labelClass, labelCounts, levelText, netText, priceText, reportText, riskText, shareText,
   altStopText, bbLevelText, ciShareText, evalName, evalTraits, ppText, successCount, rsiWarnText, sectorOutcomeText, weeklyOutcomeText, rotationChangeText, breakoutLines, criteriaLines, depthsText, momentumText, todayVolumeText, volumeRuleLines, missingText, resistanceRText, todayInvalid, todayLines, todayOrder, TODAY_STATUS,
-  backShareText, peakTexts, peakTitle,
+  aLevelLines, backShareText, peakTexts, peakTitle,
   bollingerSourceText, chipText, pctBText, rankText, rankTitle, rText, signalText, srDistText, srInsideText, srLevelText, upperRText, vsBaseText,
 } from "../src/lib/swing.ts";
 
@@ -271,4 +271,20 @@ test("toppflaggorna som text", () => {
 test("andelen som gick tillbaka", () => {
   assert.equal(backShareText({ n: 4, mean_pp: -0.44, same_dir: 1, ci: [0.05, 0.7] }), "3 av 4 gick tillbaka (95 %: 30–95 %) · −0,4 pe");
   assert.equal(backShareText({ n: 0, mean_pp: null, same_dir: 0, ci: null }), "–");
+});
+
+test("A-lägets krav som text", () => {
+  const texts = { upp_6m: "Upp 15–50 %", under_toppar: "Minst 8 % under", nedgang: "Nedgång 2–5 %", lagre_volym: "Lägre omsättning", ingen_rapport: "Ingen rapport" };
+  const a = {
+    criteria: { upp_6m: true, under_toppar: false, nedgang: true, lagre_volym: true, ingen_rapport: null },
+    measures: { up6m_pct: 30, vs_52w_pct: -5.04, vs_record_pct: -12.5, drop_pct: -3.25, drop_days: 2, volume_ratio: 0.5 },
+  };
+  assert.deepEqual(aLevelLines(a, texts), [
+    "✓ Upp 15–50 % (+30,0 %)",
+    "✗ Minst 8 % under (−5,0 % mot 52v-högsta, −12,5 % mot rekordnivån)",
+    "✓ Nedgång 2–5 % (−3,3 % på 2 dagar)",
+    "✓ Lägre omsättning (omsättningen 0,50× snittet före)",
+    "? Ingen rapport (rapportkalendern saknas)",
+  ]);
+  assert.deepEqual(aLevelLines(null, texts), []);
 });

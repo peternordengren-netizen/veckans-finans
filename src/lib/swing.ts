@@ -336,6 +336,28 @@ export function eventOutcomeText(s: { n: number; mean_pp: number | null; same_di
   return `${pp} pe · ${ciShareText(s.same_dir, s.n, s.ci)}`;
 }
 
+/** A-lägets krav med ✓/✗ (och ? när rapportkalendern saknas) och mätvärdena, för title-texten. */
+export function aLevelLines(
+  a: { criteria: Record<string, boolean | null>; measures: Record<string, unknown> } | null | undefined,
+  texts: Record<string, string>,
+): string[] {
+  if (!a) return [];
+  const m = a.measures as { up6m_pct: number | null; vs_52w_pct: number | null; vs_record_pct: number | null;
+    drop_pct: number | null; drop_days: number; volume_ratio: number | null };
+  const pct = (v: number | null) =>
+    v === null ? "–" : `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(v).replace("-", "−")} %`;
+  const x = (v: number | null) => (v === null ? "–" : `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}×`);
+  const detail: Record<string, string> = {
+    upp_6m: pct(m.up6m_pct),
+    under_toppar: `${pct(m.vs_52w_pct)} mot 52v-högsta, ${pct(m.vs_record_pct)} mot rekordnivån`,
+    nedgang: `${pct(m.drop_pct)} på ${m.drop_days} ${m.drop_days === 1 ? "dag" : "dagar"}`,
+    lagre_volym: `omsättningen ${x(m.volume_ratio)} snittet före`,
+    ingen_rapport: a.criteria.ingen_rapport === null ? "rapportkalendern saknas" : "",
+  };
+  return Object.entries(a.criteria).map(([k, ok]) =>
+    `${ok === null ? "?" : ok ? "✓" : "✗"} ${texts[k] ?? k}${detail[k] ? ` (${detail[k]})` : ""}`);
+}
+
 /** Kursens läge mot en toppnivå (scripts/peaks.py). */
 export interface PeakFlag {
   kind: "52v" | "rekord"; status: "nära" | "ny"; dist_pct: number; level: number; level_day: string | null;

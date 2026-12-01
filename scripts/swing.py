@@ -264,9 +264,35 @@ def priced(instruments: dict[str, Instrument], today: date) -> dict[str, Instrum
     return listed(instruments, previous_business_day(today))
 
 
+def upcoming_reports(today: date, days: int = pullback.A_THRESHOLDS["report_days"],
+                     calendar_dir: Path | None = None) -> set[str] | None:
+    """Bolag med rapport enligt rapportkalendern (data/calendar/<vecka>.json) de `days` närmaste handelsdagarna från
+    och med today; None när en vecka i fönstret saknar kalender (A-lägets rapportkrav blir då inte uppfyllt)."""
+    cal_dir = calendar_dir or DATA_DIR / "calendar"
+    want, d = [], today
+    while len(want) < days:
+        if d.weekday() < 5 and d not in non_business_days(d.year):
+            want.append(d.isoformat())
+        d += timedelta(days=1)
+    out: set[str] = set()
+    for wk in sorted({f"{date.fromisoformat(x).isocalendar()[0]}-W{date.fromisoformat(x).isocalendar()[1]:02d}"
+                      for x in want}):
+        p = cal_dir / f"{wk}.json"
+        if not p.exists():
+            return None
+        try:
+            cal = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        out |= {e["ticker"] for e in cal.get("events", []) if e.get("kind") == "rapport" and e.get("date") in want}
+    return out
+
+
 def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: dict[str, list[Bar]],
-          reports: dict[str, dict], records: dict[str, dict] | None = None) -> dict:
-    """Swingfilen. records = rekordnivåerna per bolag (peaks.load_records); utan dem bara 52v-flaggorna."""
+          reports: dict[str, dict], records: dict[str, dict] | None = None,
+          report_soon: set[str] | None = None) -> dict:
+    """Swingfilen. records = rekordnivåerna per bolag (peaks.load_records); utan dem bara 52v-flaggorna.
+    report_soon = bolag med rapport de närmaste dagarna (upcoming_reports; None = okänt), för A-läget."""
     active = priced(instruments, today)
     delisted = [{"ticker": t, "name": i.namn, "last_day": i.avnoterad.isoformat(), "source": i.avnoterad_kalla}
                 for t, i in sorted(instruments.items(), key=lambda x: x[1].namn) if t not in active]
@@ -309,6 +335,9 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
         if pb_levels is not None:
             # Gårdagens stängning mot Bollingerbanden (bollinger.position); uppdateras under dagen av bollinger.py.
             pb["bollinger"] = position(c[i], *bands(c[:i + 1]), pb_levels["ref"], pb_levels["stop"])
+            # A-läget (pullback.a_level): nivån överst i strategin; information, ingen påverkan på rangen.
+            pb["a_level"] = pullback.a_level(b, i, (records or {}).get(t),
+                                             None if report_soon is None else t in report_soon)
         # Stöd och motstånd (scripts/levels.py), för alla bolag.
         e20 = pullback.ema(c, 20)[i]
         ma50 = sum(c[i - 49:i + 1]) / 50
@@ -357,13 +386,15 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
         "expected_day": expected.isoformat(),
         "coverage": {"with_day": with_day, "with_expected": with_expected, "of": of},
         "generated_at": now.isoformat(timespec="seconds"),
-        "thresholds": {**THRESHOLDS, "pullback": pullback.THRESHOLDS, "levels": levels.THRESHOLDS,
+        "thresholds": {**THRESHOLDS, "pullback": pullback.THRESHOLDS, "a_level": dict(pullback.A_THRESHOLDS),
+                       "levels": levels.THRESHOLDS,
                        "ranking": dict(ranking.THRESHOLDS),
                        "bbrekyl": {**bbrekyl.THRESHOLDS, "ranking": dict(bbrekyl.RANK_THRESHOLDS)},
                        "momentum": dict(momentum.THRESHOLDS),
                        "vcp": {**vcp.THRESHOLDS, "ranking": dict(vcp.RANK_THRESHOLDS)},
                        "peaks": dict(peaks.THRESHOLDS)},
         "ranking_criteria": dict(ranking.CRITERIA),
+        "a_level_criteria": dict(pullback.A_CRITERIA),
         "bbrekyl_criteria": dict(bbrekyl.CRITERIA),
         "vcp_criteria": dict(vcp.CRITERIA),
         "labels": dict(LABELS),  # en kopia: filen får inte dela modulens dict
@@ -490,7 +521,7 @@ def main(argv: list[str] | None = None, fetch: BarFetcher = yahoo_bars, now: dat
     instruments = load_instruments()
     tickers = [i.yahoo_ticker for i in priced(instruments, today).values()]
     bars = fetch([*tickers, INDEX_TICKER], today - timedelta(days=HISTORY_DAYS), today - timedelta(days=1))
-    data = build(today, now, instruments, bars, latest_reports(today), peaks.load_records())
+    data = build(today, now, instruments, bars, latest_reports(today), peaks.load_records(), upcoming_reports(today))
     out = write(data, instruments)
     if out is None:
         return 1

@@ -14,7 +14,7 @@ import {
   MIN_CASES, altStopText, decidedShareText, labelClass, labelCounts, levelText, missingText, netText, priceText,
   reportText, resistanceRText, riskText, shareText, bollingerSourceText, chipText, pctBText, signalText,
   TODAY_STATUS, todayInvalid, todayLines, todayOrder, bbLevelText, breakoutLines, todayVolumeText, volumeRuleLines,
-  momentumText, depthsText, criteriaLines, ciShareText, eventMoveText, eventOutcomeText, peakTexts, peakTitle, rsiWarnText, sectorOutcomeText, rText, rankText, rankTitle, srDistText, srInsideText, srKindText, srLevelText, upperRText, vsBaseText,
+  momentumText, depthsText, criteriaLines, ciShareText, aLevelLines, eventMoveText, eventOutcomeText, peakTexts, peakTitle, rsiWarnText, sectorOutcomeText, rText, rankText, rankTitle, srDistText, srInsideText, srKindText, srLevelText, upperRText, vsBaseText,
 } from "../lib/swing";
 
 interface Props {
@@ -86,6 +86,11 @@ const vt = t.vcp;
 const vcTop = vt?.ranking.top ?? 5;
 const vcHist = h?.vcp ?? null;
 const rankTop = t.ranking?.top ?? 5;
+// A-läget i Pullback i trend: kandidaterna i A-läge visas överst, övriga hopfällda under (skriptet nedan).
+const isPbCand = (r: (typeof swing.rows)[number]) => r.labels.some((l) => pbLabels.includes(l)) && !!r.pullback?.levels;
+const aCount = swing.rows.filter((r) => isPbCand(r) && r.pullback?.a_level?.ok).length;
+const pbCount = swing.rows.filter(isPbCand).length;
+const aHist = pbHist?.a_level ?? null;
 const rankHist = pbHist?.ranking ?? null;
 // Händelser i sektorn: händelsebolagen och kollegorna som följde med markeras på raderna (filtret).
 const evs = swing.events;
@@ -117,6 +122,9 @@ const evGroups = [
 const evHist = h?.events ?? null;
 const evTime = (iso: string) => `${shortDate(iso.slice(0, 10))} kl. ${iso.slice(11, 16)}`;
 const corrFmt = new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pctB = (v: number) => `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v * 100)} %`;
+const ppSigned = (v: number) =>
+  `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(v).replace("-", "−")} pe`;
 const ppFmt = (v: number | null) =>
   v === null ? "–" : `${new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" }).format(v).replace("-", "−")} pe`;
 ---
@@ -646,6 +654,20 @@ const ppFmt = (v: number | null) =>
     )
   }
 
+  <p class="a-bar" data-a-bar hidden>
+    {aCount > 0 ? (
+      <>
+        <strong>A-läge:</strong> {aCount} av {pbCount} kandidater uppfyller alla fem kraven och visas överst.{" "}
+        <button type="button" data-a-toggle aria-expanded="false">Visa övriga {pbCount - aCount} kandidater</button>
+      </>
+    ) : (
+      <>Inget bolag i A-läge i dag; alla {pbCount} kandidater visas.</>
+    )}
+    <span class="a-crit">
+      {" "}Kraven: {Object.values(swing.aLevelCriteria).join("; ").toLowerCase() || "–"}. Information; påverkar inte rangen.
+    </span>
+  </p>
+
   <div class="table-outer" data-table-outer>
     <div class="table-wrap" data-table-wrap>
       <table>
@@ -669,9 +691,13 @@ const ppFmt = (v: number | null) =>
                 data-bb-invalid={r.labels.some((l) => bbLabels.includes(l)) && todayInvalid(r.bbrekyl?.today?.status) ? "1" : undefined}
                 data-vc-invalid={r.labels.some((l) => vcLabels.includes(l)) && todayInvalid(r.vcp?.today?.status) ? "1" : undefined}
                 data-event={evRole.get(r.ticker)}
+                data-pb-a={isPbCand(r) && r.pullback?.a_level?.ok ? "1" : undefined}
               >
                 <th scope="row" data-v={r.name}>
                   <span class="name">{r.name}</span> <span class="ticker">{r.ticker}</span>
+                  {isPbCand(r) && r.pullback?.a_level?.ok && (
+                    <span class="sub a-level" title={["A-läge (Pullback i trend), alla krav uppfyllda:", ...aLevelLines(r.pullback.a_level, swing.aLevelCriteria), "Information; påverkar inte rangen."].join("\n")}>A-läge</span>
+                  )}
                   {r.labels.some((l) => strategyLabels.has(l)) && (() => {
                     const warn = rsiWarnText(r.rsi14, warnRsi);
                     const sec = ev && r.sector ? sectorOutcomeText(ev.sector_recent?.sectors[r.sector]) : null;
@@ -1247,6 +1273,22 @@ const ppFmt = (v: number | null) =>
           )
         }
         {
+          aHist && (
+            <p class="note">
+              <strong>A-läge:</strong> samma fall uppdelade på de som uppfyllde A-lägets fyra första krav (rapportkravet
+              prövas inte, historiken saknar rapportkalendern) och övriga. Mot index från rekyldagens stängning:
+              {(["5", "20"] as const).map((k) => {
+                const fmt = (s: { n: number; better: number | null; mean: number | null } | undefined) =>
+                  s && s.n > 0 && s.better !== null && s.mean !== null
+                    ? `${pctB(s.better)} bättre än index, snitt ${ppSigned(s.mean * 100)} (${s.n.toLocaleString("sv-SE")} fall)`
+                    : "–";
+                return <> efter {k} dagar A-läge {fmt(aHist.a.vs_index[k])}, övriga {fmt(aHist.others.vs_index[k])}{k === "5" ? ";" : "."}</>;
+              })}{" "}Rekordnivån ur veckans hämtning när rekordet sattes före dagen, annars den högsta stängningen i den
+              hämtade kurshistoriken.
+            </p>
+          )
+        }
+        {
           pbHist.market_filter && (
             <p class="note">
               <strong>Med marknadsfilter:</strong> bara fall när OMX Stockholm PI vid rekyldagens stängning låg över sitt 50-
@@ -1276,6 +1318,12 @@ const ppFmt = (v: number | null) =>
                   ? [
                       { name: "Båda, stöd nära och motstånd minst 2R bort", s: pbHist.sr_filter.with, all: false },
                       { name: "Båda, övriga", s: pbHist.sr_filter.without, all: false },
+                    ]
+                  : []),
+                ...(aHist
+                  ? [
+                      { name: "Båda, A-läge (utan rapportkravet)", s: aHist.a, all: false },
+                      { name: "Båda, övriga", s: aHist.others, all: false },
                     ]
                   : []),
                 ...(rankHist
@@ -1375,6 +1423,11 @@ const ppFmt = (v: number | null) =>
     const rows = Array.from(root.querySelectorAll<HTMLTableRowElement>("tbody tr[data-labels]"));
     const select = root.querySelector<HTMLSelectElement>("[data-label-filter]")!;
     const shown = root.querySelector<HTMLElement>("[data-shown]")!;
+    // A-läget i Pullback i trend: övriga kandidater hopfällda under A-lägena (knappen fäller ut dem).
+    const aBar = root.querySelector<HTMLElement>("[data-a-bar]");
+    const aToggle = root.querySelector<HTMLButtonElement>("[data-a-toggle]");
+    const hasA = rows.some((r) => r.dataset.pbA === "1");
+    let othersOpen = false;
     const applyFilter = () => {
       const want = select.value;
       // En strategi visar bolagen med någon av strategins etiketter, och strategins kolumner.
@@ -1387,8 +1440,11 @@ const ppFmt = (v: number | null) =>
         r.hidden = want === "" ? false : want === "*" ? labels.length === 0
           : want === "handelser" ? !r.dataset.event
             : strategy ? !labels.some((l) => strategyLabels.includes(l)) : !labels.includes(want);
+        // Pullback i trend med minst ett A-läge: övriga kandidater döljs tills de fälls ut.
+        if (!r.hidden && strategy === "pullback" && hasA && !othersOpen && r.dataset.pbA !== "1") r.hidden = true;
         if (!r.hidden) n++;
       }
+      if (aBar) aBar.hidden = strategy !== "pullback";
       if (strategy) root.dataset.strategy = strategy;
       else delete root.dataset.strategy;
       // Med strategin vald sorteras tabellen på rang (flest kriterier först) som standard. Cellerna har −rang,
@@ -1408,9 +1464,17 @@ const ppFmt = (v: number | null) =>
       window.dispatchEvent(new Event("resize"));
     };
     select.addEventListener("change", applyFilter);
+    aToggle?.addEventListener("click", () => {
+      othersOpen = !othersOpen;
+      aToggle.setAttribute("aria-expanded", String(othersOpen));
+      aToggle.textContent = othersOpen ? "Dölj övriga kandidater" : aToggle.dataset.closedText ?? aToggle.textContent;
+      applyFilter();
+    });
+    if (aToggle) aToggle.dataset.closedText = aToggle.textContent ?? "";
     // Med strategin vald sorteras ogiltiga kandidater (Status i dag) sist, oavsett kolumn.
+    // Pullback i trend: A-lägena först (giltiga, sedan ogiltiga), därefter övriga; ogiltiga sist i varje grupp.
     setupSortable(root, undefined, (r) =>
-      root.dataset.strategy === "pullback" ? r.dataset.pbInvalid === "1"
+      root.dataset.strategy === "pullback" ? (r.dataset.pbA === "1" ? 0 : 2) + (r.dataset.pbInvalid === "1" ? 1 : 0)
         : root.dataset.strategy === "bbrekyl" ? r.dataset.bbInvalid === "1"
           : root.dataset.strategy === "vcp" ? r.dataset.vcInvalid === "1" : false);
     applyFilter();
@@ -1722,6 +1786,23 @@ const ppFmt = (v: number | null) =>
   }
   .cand-sector {
     font-weight: normal;
+  }
+  /* A-läget i Pullback i trend (information, påverkar inte rangen). */
+  .a-level {
+    font-weight: 700;
+    color: var(--text);
+  }
+  .a-bar {
+    margin: 0 0 8px;
+    font-size: 0.875rem;
+    max-width: 90ch;
+  }
+  .a-bar button {
+    font: inherit;
+    cursor: pointer;
+  }
+  .a-crit {
+    color: var(--muted);
   }
   /* Läget mot 52v-högsta och rekordnivån (scripts/peaks.py): information, påverkar inte rangen. */
   .cand-peak,

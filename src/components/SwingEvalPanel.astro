@@ -316,6 +316,45 @@ const CLASS_TEXT: Record<string, string> = {
   </section>
 
   {
+    ev.pullback_a && (ev.pullback_a.a.cases + ev.pullback_a.others.cases) > 0 && (
+      <section class="eval-a-level" aria-labelledby="eval-a-level">
+        <h3 id="eval-a-level">A-läge i Pullback i trend mot övriga</h3>
+        <p class="note">
+          Pullback-uppgångar med full femdagarsuppföljning, ett fall per uppgång: andel lyckade (minst
+          {" "}{th.success_pp} procentenheter över index inom {th.success_days} dagar), andel dåliga (minst lika mycket under)
+          och snittet mot index efter 5 dagar. {ev.pullback_a.filled > 0 && `${ev.pullback_a.filled} fall från före A-läget har fyllts i efterhand med samma regler. `}
+          Få fall som överlappar i tid; beskriver vad som hänt.
+        </p>
+        <div class="hist-wrap">
+          <table class="hist" data-eval="pullback-a">
+            <thead>
+              <tr>
+                <th scope="col">Pullback i trend</th>
+                <th scope="col" class="num">Lyckade</th>
+                <th scope="col" class="num">Dåliga</th>
+                <th scope="col" class="num">Mot index efter 5 dagar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(["a", "others"] as const).map((g) => {
+                const r = ev.pullback_a![g];
+                return (
+                  <tr>
+                    <th scope="row">{g === "a" ? "A-läge" : "Övriga"}</th>
+                    <td class="num">{rate(r)}</td>
+                    <td class="num">{r.cases > 0 ? ciShareText(r.bad, r.cases, r.bad_ci) : "–"}</td>
+                    <td class="num">{r.vs_index_5 === null ? "–" : `${ppText(r.vs_index_5)} (${r.n5})`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )
+  }
+
+  {
     eo && eoTotal > 0 && (
       <section class="eval-events" aria-labelledby="eval-events">
         <h3 id="eval-events">Händelser i sektorn: kollegorna efteråt</h3>

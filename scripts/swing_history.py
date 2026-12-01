@@ -69,6 +69,7 @@ TEST_DAYS = 252
 # (VCP) testas på vcp.HISTORY_YEARS (3) år och behöver 12 månaders utveckling före första dagen: cirka 4 år.
 FETCH_DAYS = 1500
 VCP_HORIZONS = (5, 20, 60)
+A_HORIZONS = (5, 20)  # A-läget i Pullback i trend: rörelsen mot index
 HORIZONS = (2, 5)
 
 
@@ -209,7 +210,9 @@ def vcp_history(bars: dict, instruments: dict) -> dict:
     }
 
 
-def build(bars: dict, instruments: dict, today: date, results_dir: Path | None = None) -> dict:
+def build(bars: dict, instruments: dict, today: date, results_dir: Path | None = None,
+          records: dict[str, dict] | None = None) -> dict:
+    """records = rekordnivåerna per bolag (peaks.load_records), för A-läget i Pullback i trend."""
     idx = {b.day: b.adj_close for b in bars.get(INDEX_TICKER, [])}
     days = sorted(idx)
     end_i = len(days) - 1 - max(HORIZONS)
@@ -230,6 +233,10 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
     pb_sr: dict[str, list[dict]] = {"with": [], "without": []}
     # Rangordningen (scripts/ranking.py): fallen som startar samma dag rangordnas; topp N per dag mot övriga.
     pb_ranked: dict[date, list[dict]] = defaultdict(list)
+    # A-läget (pullback.a_level, utan rapportkravet): samma fall uppdelade på A-läge och övriga, med utfallet mot stopp
+    # och 2R och rörelsen mot index efter A_HORIZONS dagar från rekyldagens stängning.
+    pb_a: dict[str, list[dict]] = {"a": [], "others": []}
+    pb_a_fwd: dict[str, dict[int, list[float]]] = {g: {k: [] for k in A_HORIZONS} for g in pb_a}
     reports = latest_reports(today, results_dir) if results_dir else latest_reports(today)
     report_days: dict[str, date] = {}
     for t, r in reports.items():
@@ -274,6 +281,13 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
                     if i > busy_until:
                         pb_cases[pls[0]].append(case)
                         busy_until = case["end"]
+                        al = pullback.a_level(b, i, (records or {}).get(t), check_report=False)
+                        if al is not None:
+                            g = "a" if al["ok"] else "others"
+                            pb_a[g].append(case)
+                            for k in A_HORIZONS:
+                                if i + k < len(b) and b[i].day in idx and b[i + k].day in idx:
+                                    pb_a_fwd[g][k].append((c[i + k] / c[i] - 1) - (idx[b[i + k].day] / idx[b[i].day] - 1))
                         pb_sr["with" if sr_ok(h, lo, c, i, m, st, stop) else "without"].append(case)
                         meas = rank_measures(h, lo, c, i, m, st)
                         if meas is not None:
@@ -331,6 +345,16 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
                                "eller inget motstånd inom 120 dagar, mot övriga fall.",
                 "with": pullback.summarize(pb_sr["with"]),
                 "without": pullback.summarize(pb_sr["without"]),
+            },
+            "a_level": {
+                "description": "Samma fall uppdelade på A-läge (de fyra första kraven i pullback.a_level; rapportkravet "
+                               "prövas inte, historiken saknar rapportkalendern) och övriga: 2R eller stoppet först, och "
+                               "rörelsen mot index efter 5 och 20 handelsdagar från rekyldagens stängning (andelen "
+                               "bättre än index och snittet). Rekordnivån ur veckans hämtning när rekordet sattes före "
+                               "dagen, annars den högsta stängningen i den hämtade kurshistoriken (cirka 6 år).",
+                "criteria": dict(pullback.A_CRITERIA),
+                **{g: {**pullback.summarize(v), "vs_index": {str(k): _stats(pb_a_fwd[g][k]) for k in A_HORIZONS}}
+                   for g, v in pb_a.items()},
             },
             "ranking": {
                 "description": f"Fallen som startar samma dag rangordnade efter antal uppfyllda kriterier (vid lika "
@@ -390,7 +414,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         tickers = [i.yahoo_ticker for i in instruments.values() if i.yahoo_ticker.endswith(".ST")]
         bars = yahoo_bars([*tickers, INDEX_TICKER], today - timedelta(days=FETCH_DAYS), today - timedelta(days=1))
-    data = build(bars, instruments, today)
+    import peaks
+
+    data = build(bars, instruments, today, records=peaks.load_records())
     out = SWING_DIR / "history.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -593,7 +593,8 @@ def write_swing(today: date, now: datetime, instruments: dict[str, Instrument], 
     try:
         tickers = [i.yahoo_ticker for i in swing.priced(instruments, today).values()]
         bars = fetch([*tickers, INDEX_TICKER], today - timedelta(days=swing.HISTORY_DAYS), today - timedelta(days=1))
-        data = swing.build(today, now, instruments, bars, swing.latest_reports(today), peaks.load_records())
+        data = swing.build(today, now, instruments, bars, swing.latest_reports(today), peaks.load_records(),
+                           swing.upcoming_reports(today))
         out = swing.write(data, instruments)
         if out:
             print(swing.summary(data, out))

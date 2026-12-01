@@ -97,6 +97,8 @@ export interface SwingRow {
    *  today: status i dag ur senaste Bollingerkontrollen (saknas före dagens första kontroll). */
   pullback?: {
     state: PullbackState | null; levels: PullbackLevels | null; bollinger?: PullbackBollinger; rank?: PullbackRank;
+    /** A-läget (saknas i äldre filer, null med för kort historik). */
+    a_level?: PullbackALevel | null;
     today?: PullbackToday;
   };
   /** Rekyl efter Bollingerutbrott (scripts/bbrekyl.py): nivåerna vid träff, läget mot banden, rangen och status i dag
@@ -247,6 +249,20 @@ export interface BbrekylRank {
     upper_r: number | null; stop_atr: number | null; ma50_change_pct: number | null;
   };
 }
+/** Utvärderingens jämförelse för A-läget: andel lyckade och dåliga, och snittet mot index efter 5 dagar. */
+export interface PullbackAEval {
+  cases: number; successes: number; bad: number; share: number | null; ci: [number, number] | null;
+  bad_share: number | null; bad_ci: [number, number] | null; vs_index_5: number | null; n5: number;
+}
+/** A-läget i Pullback i trend (scripts/pullback.py a_level): ok när alla krav är uppfyllda; påverkar inte rangen. */
+export interface PullbackALevel {
+  ok: boolean;
+  criteria: Record<string, boolean | null>;
+  measures: {
+    up6m_pct: number | null; vs_52w_pct: number | null; vs_record_pct: number | null; record_source: string;
+    drop_pct: number | null; drop_days: number; top_day: string; volume_ratio: number | null;
+  };
+}
 /** Rangordningen bland kandidaterna (scripts/ranking.py): flest uppfyllda kriterier först. */
 export interface PullbackRank {
   rank: number;
@@ -386,6 +402,8 @@ export interface SwingView {
   };
   /** Rangordningens kriterier: nyckel och text (tom i äldre filer). */
   rankingCriteria: Record<string, string>;
+  /** A-lägets krav (Pullback i trend): nyckel och text; tomt i äldre filer. */
+  aLevelCriteria: Record<string, string>;
   /** Rangkriterierna för Rekyl efter Bollingerutbrott (tom i äldre filer). */
   bbrekylCriteria: Record<string, string>;
   /** Rangkriterierna för Momentum-utbrott (VCP) (tom i äldre filer). */
@@ -448,6 +466,12 @@ export interface SwingView {
       all: PullbackSummary;
       /** Stöd nära och motstånd minst 2R bort, mot övriga fall; saknas i äldre filer. */
       sr_filter?: { description: string; with: PullbackSummary; without: PullbackSummary };
+      /** A-läget (utan rapportkravet) mot övriga fall, med rörelsen mot index; saknas i äldre filer. */
+      a_level?: {
+        description: string; criteria: Record<string, string>;
+        a: PullbackSummary & { vs_index: Record<string, { n: number; better: number | null; ci: number | null; mean: number | null }> };
+        others: PullbackSummary & { vs_index: Record<string, { n: number; better: number | null; ci: number | null; mean: number | null }> };
+      };
       /** Rangordningen: topp N per dag mot övriga fall, och per poäng; saknas i äldre filer. */
       ranking?: {
         description: string;
@@ -519,6 +543,7 @@ export function loadLatestSwing(): SwingView | null {
       thresholds: SwingView["thresholds"];
       labels: Record<string, string>;
       ranking_criteria?: Record<string, string>;
+      a_level_criteria?: Record<string, string>;
       bbrekyl_criteria?: Record<string, string>;
       vcp_criteria?: Record<string, string>;
       strategies?: SwingView["strategies"];
@@ -565,6 +590,7 @@ export function loadLatestSwing(): SwingView | null {
       shortAsOf: raw.short_as_of ?? null,
       thresholds: raw.thresholds,
       rankingCriteria: raw.ranking_criteria ?? {},
+      aLevelCriteria: raw.a_level_criteria ?? {},
       bbrekylCriteria: raw.bbrekyl_criteria ?? {},
       vcpCriteria: raw.vcp_criteria ?? {},
       labels: raw.labels,
@@ -1052,6 +1078,12 @@ export interface SwingEval {
   sector_recent?: { since: string; sectors: Record<string, SwingEvalRates> };
   /** Kandidaternas utfall vecka för vecka, med pil mot veckan före (saknas i äldre filer). */
   weekly_outcomes?: (SwingEvalRates & { week: string; days: number; share_arrow: string | null; bad_arrow: string | null })[];
+  /** A-läget i Pullback i trend mot övriga Pullback-uppgångar (saknas i äldre filer). */
+  pullback_a?: {
+    a: PullbackAEval; others: PullbackAEval;
+    /** Fall vars A-läge fyllts i efterhand (ögonblicksbilder från före A-läget). */
+    filled: number;
+  };
   success_recent: { since: string; all: SwingEvalRate; by_regime: Record<string, SwingEvalRate>;
     by_strategy: Record<string, SwingEvalRate> };
   /** Alla avgjorda fall: [signaldag, strategier, starka signaler, sektor, läge, "lyckad" | "ej"]. */

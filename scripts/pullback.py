@@ -15,7 +15,20 @@ Allt gäller den senaste handelsdagen i serien ("gårdagen" i morgonens fil).
    rekylen (sedan den högsta toppen de senaste stop_days dagarna), eller MA-nivån om den ligger lägre.
    R = referensnivå − stopp, i procent och i ATR(14). Föregående topp = högsta high top_days dagar bakåt.
    2R och 3R = referensnivå + 2 respektive 3 R.
-5. Historik (history_cases): varje dag med etiketten under det senaste året, ett fall i taget per bolag.
+5. A-läge (a_level, A_THRESHOLDS): nivån överst i strategin, för kandidater som uppfyller alla fem kraven:
+   "upp_6m": stängningen (justerad) upp 15–50 % mot för 126 handelsdagar (6 månader) sedan.
+   "under_toppar": minst 8 % under både 52v-högsta och rekordnivån (högsta stängningen de 52 veckorna respektive
+   någonsin, Yahoos Close, dagen inräknad; scripts/peaks.py). Rekordnivån ur peaks-filen, annars den högsta stängningen
+   i den hämtade kurshistoriken ("record_source").
+   "nedgang": stängningen 2–5 % under den högsta stängningen de 5 handelsdagarna före ("senaste toppen", justerad),
+   toppen 1–5 dagar bort.
+   "lagre_volym": snittomsättningen under nedgången (dagarna efter toppen t.o.m. dagen) lägre än snittet för de 20
+   handelsdagarna fram till och med toppen.
+   "ingen_rapport": ingen rapport enligt rapportkalendern de 5 närmaste handelsdagarna (dagen sidan gäller och 4
+   till); None när kalendern saknas, och då är kravet inte uppfyllt. Historiken saknar kalendern och prövar de fyra
+   första kraven.
+   Information: A-läget påverkar inte rangen.
+6. Historik (history_cases): varje dag med etiketten under det senaste året, ett fall i taget per bolag.
    Start: nästa dags öppning; vid vändsignal i stället när triggernivån nås inom trigger_days dagar (till
    triggernivån, eller öppningen om den ligger över), annars "ej utlöst". Stopp och 2R räknas om från
    startkursen med samma stopp. Avgjort när 2R eller stoppet nås (nås båda samma dag räknas stoppet
@@ -30,7 +43,61 @@ from signals import Bar
 THRESHOLDS = {"touch_pct": 1.0, "hammer_shadow": 2.0, "hammer_upper": 0.25, "stop_days": 10, "top_days": 60,
               "trigger_days": 3, "max_days": 60}
 LABELS = {"rekyl-i-trend": "Rekyl i trend", "rekyl-vandsignal": "Rekyl med vändsignal"}
+A_THRESHOLDS = {"up6m_days": 126, "up6m_min": 15.0, "up6m_max": 50.0, "below_top_pct": 8.0, "drop_min": 2.0,
+                "drop_max": 5.0, "top_days": 5, "volume_days": 20, "report_days": 5}
+A_CRITERIA = {
+    "upp_6m": "Kursen upp 15–50 % senaste 6 månaderna",
+    "under_toppar": "Minst 8 % under 52v-högsta och rekordnivån",
+    "nedgang": "Nedgång 2–5 % från senaste toppen under 1–5 dagar",
+    "lagre_volym": "Lägre omsättning under nedgången",
+    "ingen_rapport": "Ingen rapport de 5 närmaste handelsdagarna",
+}
 MIN_BARS = 200
+
+
+def a_level(b: list[Bar], i: int, rec: dict | None = None, report_soon: bool | None = None,
+            check_report: bool = True, th: dict = A_THRESHOLDS) -> dict | None:
+    """A-läget för dag i (punkt 5 i modulbeskrivningen): {"ok", "criteria", "measures"}; None med för kort historik.
+    rec = rekordnivån (peaks.load_records()[ticker]); report_soon = rapport de närmaste dagarna (None = okänt);
+    check_report=False (historiken) prövar inte rapportkravet."""
+    import peaks
+
+    n6 = th["up6m_days"]
+    if i < max(n6, th["volume_days"] + th["top_days"]):
+        return None
+    c = [x.adj_close for x in b]
+    r2 = lambda x: round(x, 2) if x is not None else None  # noqa: E731
+    up6m = (c[i] / c[i - n6] - 1) * 100 if c[i - n6] else None
+    # Topparna (Yahoos Close, som peaks.py): dagen inräknad, så att en ny topp ger avståndet 0.
+    close = b[i].close
+    h52 = peaks.high_52w(b, i)
+    high52 = max(h52[0], close) if h52 else None
+    pr = peaks.prior_record(b, i, rec)
+    if pr is not None:
+        record, rec_src = max(pr[0], close), "peaks"
+    else:
+        record, rec_src = max(x.close for x in b[:i + 1]), "kurshistorik"
+    d52 = (close / high52 - 1) * 100 if high52 else None
+    drec = (close / record - 1) * 100 if record else None
+    # Senaste toppen: högsta (justerade) stängningen de top_days dagarna före dagen.
+    j = max(range(i - th["top_days"], i), key=lambda k: (c[k], k))
+    drop = (c[i] / c[j] - 1) * 100
+    vd = [x.volume for x in b[j + 1:i + 1]]
+    vb = [x.volume for x in b[j - th["volume_days"] + 1:j + 1]]
+    vol_ratio = (sum(vd) / len(vd)) / (sum(vb) / len(vb)) if vd and vb and sum(vb) > 0 else None
+    crit = {
+        "upp_6m": up6m is not None and th["up6m_min"] <= up6m <= th["up6m_max"],
+        "under_toppar": d52 is not None and drec is not None and d52 <= -th["below_top_pct"]
+        and drec <= -th["below_top_pct"],
+        "nedgang": -th["drop_max"] <= drop <= -th["drop_min"],
+        "lagre_volym": vol_ratio is not None and vol_ratio < 1,
+    }
+    if check_report:
+        crit["ingen_rapport"] = None if report_soon is None else not report_soon
+    return {"ok": all(v is True for v in crit.values()), "criteria": crit,
+            "measures": {"up6m_pct": r2(up6m), "vs_52w_pct": r2(d52), "vs_record_pct": r2(drec), "record_source": rec_src,
+                         "drop_pct": r2(drop), "drop_days": i - j, "top_day": b[j].day.isoformat(),
+                         "volume_ratio": r2(vol_ratio)}}
 
 
 def adjusted(bars: list[Bar]) -> tuple[list[float], list[float], list[float], list[float]]:
