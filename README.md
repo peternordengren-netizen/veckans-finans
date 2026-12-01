@@ -691,6 +691,10 @@ Historiken (`a_level` under `pullback` i `history.json`) delar upp samma fall p�
 stoppet först och rörelsen mot index efter 5 och 20 dagar; rapportkravet prövas inte där (historiken saknar
 kalendern). Utvärderingen (`pullback_a` i sammanställningen) jämför andel lyckade och dåliga och snittet mot index
 efter 5 dagar; ögonblicksbilder från före A-läget fylls i efterhand med samma regler (`a_level_filled`).
+Körningen 2026-12-01 (historiken t.o.m. 2026-11-23, ett år): 44 fall i A-läge mot 1 784 övriga; 2R före stoppet i
+43 % av de avgjorda mot 35 %, snitt +1,2 % mot +0,1 % per avgjort fall; bättre än index efter 5 dagar 61 % (snitt
++1,0 pe) mot 51 % (0,0 pe), efter 20 dagar 70 % (+2,6 pe, 40 fall) mot 51 % (+0,2 pe). Utvärderingen (Pullback-
+uppgångar sedan 2026-10-28, A-läget ifyllt i efterhand): 2 av 10 lyckade i A-läge mot 27 av 174 (16 %), för få fall.
 
 #### RSI och Stoch RSI i strategivyerna (`scripts/momentum.py`)
 
@@ -836,6 +840,11 @@ Beskriver ett läge, inga uppmaningar.
    bekräftelse andelen som gick bättre än index efter 3 och 5 dagar från den första dagen bekräftelsen var uppfylld,
    mot översålda perioder utan någon bekräftelse och alla perioder. Nyhetskontrollen saknas bakåt, så "bekräftad"
    kräver där två av de fyra övriga.
+   Körningen 2026-12-01 (2023-11-21 – 2026-11-30): 5 242 översålda perioder, 49,9 % bättre än index efter 3 dagar och
+   49,8 % efter 5 (snitt +0,1 pe). Bekräftade (minst två av fyra) 49 % efter både 3 och 5 dagar; vändning 48 %;
+   stöd 50 %; volym 49–50 %; divergens 54 % och 51 % (360 perioder, ±5). Bara 13 perioder fick ingen bekräftelse
+   alls (17 % bättre än index efter 5 dagar, för få fall). Bekräftelserna skiljer alltså inte ut fallen på kursdata:
+   stöd och volym är uppfyllda i nästan alla perioder någon gång.
 
 #### Strategin "Insynsförsäljning utan dålig nyhet" (`scripts/insider_sell.py`, `data/insider/cases.json`)
 
@@ -863,6 +872,10 @@ d) **Historik** (`insider` i `history.json`): insynsregistret de senaste tre år
    hämtningarna fyller på. Samma regler utan uppköpsbuden (saknas bakåt); kursen mot index efter 1, 3, 5 och 20
    handelsdagar från fallets dag, uppdelat på med och utan ett stort fall (minst 3 ATR mot index en handelsdag i
    nyhetsfönstret, utom dagarna för fallets egen rörelse) som grov ersättning för nyhetskontrollen.
+   Körningen 2026-12-01 (52 185 rader, 161 veckor, inga veckor nådde exportens tak): 122 fall i 65 bolag. Mot index
+   efter 1, 3, 5 och 20 dagar: +0,1, −0,2, +0,3 och +1,4 pe, bättre än index i 52 %, 51 %, 57 % och 58 % (95 %:
+   49–66 % efter 20 dagar). Bara ett fall hade ett stort fall i fönstret utöver sin egen rörelse, så uppdelningen
+   säger inget; ersättningen för nyhetskontrollen fungerar dåligt på kursdata.
 
 #### Daglig utvärdering (`scripts/swing_eval.py`)
 
