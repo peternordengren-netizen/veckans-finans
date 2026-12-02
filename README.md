@@ -816,6 +816,19 @@ högst 60 dagar, och når en dag både stoppet och målet räknas stoppet. Dessu
 och 60 handelsdagar från signaldagens stängning. Dagens bevakningslista används, så bolag som avnoterats saknas
 (överlevnadsbias), och RS jämförs bara mot listan. Utan courtage, spread och glidning.
 
+#### Bekräftelsen "Stigande stängningar med ökande volym" (`scripts/rising.py`)
+
+Uppfylld när minst 2 av de 3 senaste stängningarna (justerade) är högre än dagen före, och omsättningen var och en av de
+dagarna är högre än snittet under fallet (dagarna efter toppen till fallets botten, den lägsta stängningen) och minst
+lika med snittet för de 20 handelsdagarna före de tre senaste. Toppen: Pullback i trend = högsta high de 10 dagarna
+(som stoppet), Rekyl efter Bollingerutbrott = högsta high sedan utbrottsdagen, Översåld med bekräftelse = fallets
+topp. Visas med ✓/✗ under rangen i Pullback och Bollingerrekyl (information, ingår inte i rangen) och bland
+bekräftelserna i Översåld, där den räknas som en av de övriga bekräftelserna (vändning och minst en övrig). VCP har
+inget fall att jämföra med och visar den inte. Utvärderingen: kännetecknet "bekraftelse:stigande-volym" i mönstren,
+`rising_volume` i sammanställningen (andel lyckade och dåliga och snittet mot index efter 5 dagar, med och utan,
+sedan 2026-12-02) och grupperna med och utan i Översålds egen uppföljning. Historiken för Översåld har gruppen
+"Vändning och stigande stängningar med ökande volym".
+
 #### Strategin "Översåld med bekräftelse" (`scripts/oversald.py`)
 
 Ett val under Strategi i rullistan i Swing, med egna kolumner (Bekräftelser, Status i dag, Fallet, Stopp, Mål).

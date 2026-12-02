@@ -76,6 +76,11 @@ uppmaning och säger inget säkert om hur det går nästa gång.
    "peer_fall" = föll med en kollega i Händelser i sektorn utan egen nyhet sedan fallet började. Rörelsen mot index
    följs upp efter 1, 3 och 5 handelsdagar (EVENT_HORIZONS); sammanställningen ("oversald_peer") jämför de som föll
    med en kollega med övriga kandidater, för alla och för de bekräftade.
+8. Stigande stängningar med ökande volym (scripts/rising.py): "rising_volume" per fall (True/False; None när ingen av
+   bolagets strategier har bekräftelsen, t.ex. bara VCP eller starka signaler), kännetecknet
+   "bekraftelse:stigande-volym" i mönstren, och sammanställningen ("rising_volume"): andel lyckade och dåliga och
+   snittet mot index efter 5 dagar med och utan bekräftelsen, samma urval som de lyckade fallen. I Översåld med
+   bekräftelse följs den upp i oversald/<signaldag>.json (grupperna "rising_volume" och "no_rising_volume").
 
 Underlaget sparas bara i rådatarepot (data/raw/swing_eval/): <signaldag>.json per ögonblicksbild, summary.json,
 events/<händelsedag>.json och notes/<vecka>.json. Kända begränsningar: dagens bevakningslista (överlevnadsbias), fallen överlappar i tid och är inte
@@ -207,6 +212,14 @@ def _criteria(c: dict, key: str) -> dict[str, bool]:
     return ((c.get(key) or {}).get("rank") or {}).get("criteria") or {}
 
 
+def _rising(c: dict, strategies: list[str]) -> bool | None:
+    for k in strategies:
+        rv = (c.get(k) or {}).get("rising_volume")
+        if rv is not None:
+            return bool(rv["ok"])
+    return None
+
+
 def entry_of(c: dict, swing: dict, strong: dict[str, list[str]], yahoo: str | None) -> dict | None:
     """Kännetecknen för ett bolag, eller None om det varken är kandidat eller har starka signaler."""
     strategies = [k for k in STRATEGY_ORDER if k in swing.get("strategies", {})
@@ -236,6 +249,8 @@ def entry_of(c: dict, swing: dict, strong: dict[str, list[str]], yahoo: str | No
         "r": round(r, 4) if r else None, "r_from": r_from, "close": close,
         "support_r": in_r(dist("support")), "resistance_r": in_r(dist("resistance")),
         "report_5d": ds is not None and 0 <= ds < REPORT_DAYS,
+        # Stigande stängningar med ökande volym (scripts/rising.py): den första strategin som har bekräftelsen.
+        **({"rising_volume": rv} if (rv := _rising(c, strategies)) is not None else {}),
         # A-läget (pullback.a_level); saknas nyckeln fylls det i efterhand (fill_a_level).
         **({"a_level": bool(((c.get("pullback") or {}).get("a_level") or {}).get("ok"))}
            if "pullback" in strategies and "a_level" in (c.get("pullback") or {}) else {}),
@@ -268,6 +283,8 @@ def features(e: dict, th: dict = FEATURE_THRESHOLDS) -> list[str]:
         f.append("rapport:5d")
     if e.get("a_level"):
         f.append("pullback:a-lage")
+    if e.get("rising_volume"):
+        f.append("bekraftelse:stigande-volym")
     return f
 
 
@@ -290,6 +307,7 @@ def feature_texts(swing: dict, sectors: dict[str, str], th: dict = FEATURE_THRES
         "stod:nara": f"Stöd inom {n(th['support_r'])} R", "motstand:langt": f"Motstånd minst {n(th['resistance_r'])} R bort",
         "rapport:5d": f"Rapport de senaste {REPORT_DAYS} handelsdagarna",
         "pullback:a-lage": "A-läge (Pullback i trend)",
+        "bekraftelse:stigande-volym": "Stigande stängningar med ökande volym",
     })
     out.update({f"sektor:{k}": f"Sektor: {v}" for k, v in sectors.items()})
     return out
@@ -753,6 +771,13 @@ def summary(snaps: list[dict], now: datetime) -> dict:
         v5 = [r["follow"]["5"]["vs_index_pp"] for r in grp if "5" in r["follow"]]
         pullback_a[g] = {**_rates(grp), "vs_index_5": round(sum(v5) / len(v5), 2) if v5 else None, "n5": len(v5)}
     pullback_a["filled"] = sum(bool(r.get("a_level_filled")) for r in pb_rows)
+    # Stigande stängningar med ökande volym: med och utan, bland uppgångar där bekräftelsen prövats.
+    rv_rows = [r for r in decided_rows if r.get("rising_volume") is not None]
+    rising_volume = {}
+    for g, grp in (("with", [r for r in rv_rows if r["rising_volume"]]),
+                   ("without", [r for r in rv_rows if not r["rising_volume"]])):
+        v5 = [r["follow"]["5"]["vs_index_pp"] for r in grp if "5" in r["follow"]]
+        rising_volume[g] = {**_rates(grp), "vs_index_5": round(sum(v5) / len(v5), 2) if v5 else None, "n5": len(v5)}
     recent_first = (date.fromisoformat(last_day) - timedelta(days=SIMILAR_DAYS)).isoformat() if last_day else ""
     recent = [x for x in decided if x["day"] >= recent_first]
     by_regime = {}
@@ -836,6 +861,7 @@ def summary(snaps: list[dict], now: datetime) -> dict:
         # Kandidaternas utfall vecka för vecka (marknadstecken i Swing och i måndagens text).
         "weekly_outcomes": weekly_outcomes(decided),
         "pullback_a": pullback_a,
+        "rising_volume": rising_volume,
         "success_recent": {"since": recent_first, "all": _rate(recent),
                            "by_regime": {k: _rate(v) for k, v in sorted(by_regime.items())},
                            "by_strategy": {k: _rate(v) for k, v in by_strategy.items()}},
@@ -1156,6 +1182,8 @@ def oversald_snapshot(swing: dict, yahoo: dict[str, str], excluded: set[str] = f
     return {"schema_version": 1, "day": swing["as_of"], "swing_date": swing["date"], "entries": [
         {"ticker": c["ticker"], "name": c["name"], "yahoo_ticker": yahoo.get(c["ticker"]),
          "confirmed": c["oversald"]["confirmed"], "peer_fall": bool(c["oversald"]["peer_fall"]),
+         **({"rising_volume": bool(c["oversald"]["confirmations"]["stigande_volym"])}
+            if "stigande_volym" in (c["oversald"].get("confirmations") or {}) else {}),
          "peer_events": [f["event_name"] for f in c["oversald"]["peer_fall"]], "follow": {}}
         for c in sorted(cands, key=lambda c: c["name"])]}
 
@@ -1197,12 +1225,16 @@ def oversald_peer_outcomes(snaps: list[dict]) -> dict:
     """Föll med kollega mot övriga kandidater i Översåld med bekräftelse: rörelsen mot index efter EVENT_HORIZONS
     dagar (antal, snitt, median och andelen bättre än index med 95 % intervall), för alla och för de bekräftade."""
     groups = {g: {str(k): [] for k in EVENT_HORIZONS}
-              for g in ("peer_fall", "others", "peer_fall_confirmed", "others_confirmed")}
+              for g in ("peer_fall", "others", "peer_fall_confirmed", "others_confirmed", "rising_volume",
+                        "no_rising_volume")}
     counts = {g: 0 for g in groups}
     for s in snaps:
         for e in s["entries"]:
             g = "peer_fall" if e["peer_fall"] else "others"
-            for grp in (g, f"{g}_confirmed") if e.get("confirmed") else (g,):
+            grps = [g, f"{g}_confirmed"] if e.get("confirmed") else [g]
+            if "rising_volume" in e:
+                grps.append("rising_volume" if e["rising_volume"] else "no_rising_volume")
+            for grp in grps:
                 counts[grp] += 1
                 for k in EVENT_HORIZONS:
                     f = e["follow"].get(str(k))

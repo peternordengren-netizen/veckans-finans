@@ -308,7 +308,8 @@ def test_oversald_snapshot_and_outcomes(tmp_path):
     assert set(e) == {"ALFA", "BETA"} and e["ALFA"]["peer_fall"] and not e["BETA"]["peer_fall"]  # Gamma utesluten
     assert set(e["ALFA"]["follow"]) == {"1", "2", "3", "4", "5"}
     out = swing_eval.oversald_peer_outcomes(snaps)
-    assert out["cases"] == {"peer_fall": 1, "others": 1, "peer_fall_confirmed": 0, "others_confirmed": 1}
+    assert out["cases"] == {"peer_fall": 1, "others": 1, "peer_fall_confirmed": 0, "others_confirmed": 1,
+                            "rising_volume": 0, "no_rising_volume": 0}  # utan bekräftelserna i testfilen
     assert out["groups"]["peer_fall"]["5"]["n"] == 1 and out["groups"]["peer_fall"]["5"]["same_dir"] == 1
     # En ny körning lägger inte till samma signaldag igen och ändrar inte ifyllda värden.
     snaps2, _ = swing_eval.update_oversald([sw], bars, yahoo, tmp_path, keep_open=None)

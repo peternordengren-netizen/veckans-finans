@@ -340,11 +340,13 @@ const CLASS_TEXT: Record<string, string> = {
                   ["others", "Övriga"],
                   ["peer_fall_confirmed", "Föll med kollega, bekräftade"],
                   ["others_confirmed", "Övriga, bekräftade"],
-                ] as const).map(([g, name]) => (
+                  ["rising_volume", "Stigande stängningar med ökande volym"],
+                  ["no_rising_volume", "Utan stigande stängningar med ökande volym"],
+                ] as const).filter(([g]) => op.groups[g]).map(([g, name]) => (
                   <tr>
                     <th scope="row">{name}</th>
-                    <td class="num">{op.cases[g]}</td>
-                    {op.horizons.map((k) => <td class="num">{eventOutcomeText(op.groups[g][String(k)])}</td>)}
+                    <td class="num">{op.cases[g] ?? 0}</td>
+                    {op.horizons.map((k) => <td class="num">{eventOutcomeText(op.groups[g]![String(k)])}</td>)}
                   </tr>
                 ))}
               </tbody>
@@ -353,6 +355,45 @@ const CLASS_TEXT: Record<string, string> = {
         </section>
       );
     })()
+  }
+
+  {
+    ev.rising_volume && (ev.rising_volume.with.cases + ev.rising_volume.without.cases) > 0 && (
+      <section class="eval-rising" aria-labelledby="eval-rising">
+        <h3 id="eval-rising">Stigande stängningar med ökande volym</h3>
+        <p class="note">
+          Uppgångar i Pullback i trend och Rekyl efter Bollingerutbrott med full femdagarsuppföljning, ett fall per
+          uppgång: med och utan bekräftelsen på signaldagen (minst 2 av de 3 senaste stängningarna högre, med omsättning
+          över fallets och minst 20-dagarssnittet). Andel lyckade och dåliga och snittet mot index efter 5 dagar. Översåld
+          med bekräftelse följs upp i tabellen ovan. Få fall som överlappar i tid; beskriver vad som hänt.
+        </p>
+        <div class="hist-wrap">
+          <table class="hist" data-eval="rising-volume">
+            <thead>
+              <tr>
+                <th scope="col">Signaldagen</th>
+                <th scope="col" class="num">Lyckade</th>
+                <th scope="col" class="num">Dåliga</th>
+                <th scope="col" class="num">Mot index efter 5 dagar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(["with", "without"] as const).map((g) => {
+                const r = ev.rising_volume![g];
+                return (
+                  <tr>
+                    <th scope="row">{g === "with" ? "Med bekräftelsen" : "Utan"}</th>
+                    <td class="num">{rate(r)}</td>
+                    <td class="num">{r.cases > 0 ? ciShareText(r.bad, r.cases, r.bad_ci) : "–"}</td>
+                    <td class="num">{r.vs_index_5 === null ? "–" : `${ppText(r.vs_index_5)} (${r.n5})`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    )
   }
 
   {

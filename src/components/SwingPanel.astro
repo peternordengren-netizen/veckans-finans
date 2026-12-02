@@ -14,7 +14,7 @@ import {
   MIN_CASES, altStopText, decidedShareText, labelClass, labelCounts, levelText, missingText, netText, priceText,
   reportText, resistanceRText, riskText, shareText, bollingerSourceText, chipText, pctBText, signalText,
   TODAY_STATUS, todayInvalid, todayLines, todayOrder, bbLevelText, breakoutLines, todayVolumeText, volumeRuleLines,
-  momentumText, depthsText, criteriaLines, ciShareText, aLevelLines, eventMoveText, eventOutcomeText, peakTexts, peakTitle, rsiWarnText, sectorOutcomeText, rText, rankText, rankTitle, srDistText, srInsideText, srKindText, srLevelText, upperRText, vsBaseText,
+  momentumText, depthsText, criteriaLines, ciShareText, aLevelLines, risingLine, eventMoveText, eventOutcomeText, peakTexts, peakTitle, rsiWarnText, sectorOutcomeText, rText, rankText, rankTitle, srDistText, srInsideText, srKindText, srLevelText, upperRText, vsBaseText,
 } from "../lib/swing";
 
 interface Props {
@@ -884,6 +884,14 @@ const ppFmt = (v: number | null) =>
                           <>
                             <span class="line">{rt.main}</span>
                             <span class="sub">{rt.sub}</span>
+                            {(() => {
+                              const rl = risingLine(r.pullback?.rising_volume);
+                              return rl && (
+                                <span class:list={["sub rule", rl.ok ? "rule-ok" : "rule-no"]} title="Minst 2 av de 3 senaste stängningarna högre än dagen före, med omsättning över fallets snitt och minst 20-dagarssnittet de dagarna">
+                                  <span aria-label={rl.ok ? "uppfyllt" : "ej uppfyllt"}>{rl.ok ? "✓" : "✗"}</span> {rl.text}
+                                </span>
+                              );
+                            })()}
                           </>
                         ) : "–"}
                       </td>
@@ -976,6 +984,14 @@ const ppFmt = (v: number | null) =>
                           <>
                             <span class="line">{rt.main}</span>
                             <span class="sub">{rt.sub}</span>
+                            {(() => {
+                              const rl = risingLine(r.bbrekyl?.rising_volume);
+                              return rl && (
+                                <span class:list={["sub rule", rl.ok ? "rule-ok" : "rule-no"]} title="Minst 2 av de 3 senaste stängningarna högre än dagen före, med omsättning över fallets snitt och minst 20-dagarssnittet de dagarna">
+                                  <span aria-label={rl.ok ? "uppfyllt" : "ej uppfyllt"}>{rl.ok ? "✓" : "✗"}</span> {rl.text}
+                                </span>
+                              );
+                            })()}
                           </>
                         ) : "–"}
                       </td>

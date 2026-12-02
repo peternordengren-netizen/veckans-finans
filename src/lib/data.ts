@@ -99,12 +99,16 @@ export interface SwingRow {
     state: PullbackState | null; levels: PullbackLevels | null; bollinger?: PullbackBollinger; rank?: PullbackRank;
     /** A-läget (saknas i äldre filer, null med för kort historik). */
     a_level?: PullbackALevel | null;
+    /** Stigande stängningar med ökande volym (scripts/rising.py); information, saknas i äldre filer. */
+    rising_volume?: RisingVolume | null;
     today?: PullbackToday;
   };
   /** Rekyl efter Bollingerutbrott (scripts/bbrekyl.py): nivåerna vid träff, läget mot banden, rangen och status i dag
    *  (som pullback); saknas i äldre filer. */
   bbrekyl?: {
     levels: BbrekylLevels | null; bollinger?: PullbackBollinger; rank?: BbrekylRank; today?: PullbackToday;
+    /** Stigande stängningar med ökande volym (scripts/rising.py); information, saknas i äldre filer. */
+    rising_volume?: RisingVolume | null;
   };
   /** Momentum-utbrott (VCP, scripts/vcp.py): måtten, och vid träff nivåerna, Bollingerläget, rangen och status i dag;
    *  saknas i äldre filer. */
@@ -279,6 +283,10 @@ export interface OversaldNews {
   id: string; top_day: string; news_since: string;
   news: { published: string; title: string; url: string; source: string }[];
   judgement: { class: "ingen negativ nyhet" | "negativ nyhet"; reason: string; label: string; source: "claude" | "regel" } | null;
+}
+/** Stigande stängningar med ökande volym (scripts/rising.py). */
+export interface RisingVolume {
+  ok: boolean; up_days: number; up_volume_min: number | null; decline_volume: number | null; avg20: number;
 }
 /** Utvärderingens jämförelse för A-läget: andel lyckade och dåliga, och snittet mot index efter 5 dagar. */
 export interface PullbackAEval {
@@ -1186,10 +1194,12 @@ export interface SwingEval {
   /** Översåld med bekräftelse: Föll med kollega mot övriga kandidater, efter 1, 3 och 5 dagar (saknas i äldre filer). */
   oversald_peer?: {
     period: { start: string | null; end: string | null }; horizons: number[];
-    cases: Record<"peer_fall" | "others" | "peer_fall_confirmed" | "others_confirmed", number>;
-    groups: Record<"peer_fall" | "others" | "peer_fall_confirmed" | "others_confirmed", Record<string, EventOutcome>>;
+    cases: Partial<Record<"peer_fall" | "others" | "peer_fall_confirmed" | "others_confirmed" | "rising_volume" | "no_rising_volume", number>>;
+    groups: Partial<Record<"peer_fall" | "others" | "peer_fall_confirmed" | "others_confirmed" | "rising_volume" | "no_rising_volume", Record<string, EventOutcome>>>;
     note: string;
   };
+  /** Stigande stängningar med ökande volym: med och utan, bland uppgångar där den prövats (saknas i äldre filer). */
+  rising_volume?: { with: PullbackAEval; without: PullbackAEval };
   /** A-läget i Pullback i trend mot övriga Pullback-uppgångar (saknas i äldre filer). */
   pullback_a?: {
     a: PullbackAEval; others: PullbackAEval;

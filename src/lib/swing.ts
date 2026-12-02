@@ -340,6 +340,12 @@ export function eventOutcomeText(s: { n: number; mean_pp: number | null; same_di
   return `${pp} pe · ${ciShareText(s.same_dir, s.n, s.ci)}`;
 }
 
+/** Bekräftelsen "Stigande stängningar med ökande volym" (scripts/rising.py) som rad med ✓/✗; null utan värde. */
+export function risingLine(rv: { ok: boolean; up_days: number } | null | undefined): { ok: boolean; text: string } | null {
+  if (!rv) return null;
+  return { ok: rv.ok, text: `Stigande stängningar med ökande volym (${rv.up_days} av 3 dagar upp; information, ingår inte i rangen)` };
+}
+
 /** A-lägets krav med ✓/✗ (och ? när rapportkalendern saknas) och mätvärdena, för title-texten. */
 export function aLevelLines(
   a: { criteria: Record<string, boolean | null>; measures: Record<string, unknown> } | null | undefined,

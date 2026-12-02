@@ -21,6 +21,7 @@ Priser: justerade som övriga swingmått (scripts/pullback.adjusted). Allt gäll
    dagarna fram till och med botten; kräver minst en dag efter botten.
    "divergens": positiv divergens i RSI(14) de DIVERGENCE_DAYS (20) senaste dagarna: den lägsta stängningen de 5
    senaste dagarna är lägre än den lägsta dagarna 6–20 bakåt, medan RSI(14) på den dagen är högre.
+   "stigande_volym" (sedan 2026-12-02): stigande stängningar med ökande volym (scripts/rising.py) från fallets topp.
    Nyhetskontrollen (scripts/oversald_news.py): Claude (Sonnet) läser bolagets egna pressmeddelanden sedan fallet
    började (toppens dag) och bedömer "ingen negativ nyhet" eller "negativ nyhet"; utan pressmeddelanden behövs ingen
    bedömning. Ett negativt pressmeddelande utesluter bolaget ur strategin (sidan och notisen); swingfilen bär bara
@@ -62,8 +63,9 @@ CONFIRMATIONS = {
     "stod": "Nuddade en stödzon, 50 MA eller 200 MA och stängde över",
     "volym": "Omsättningen efter fallets botten under 20-dagarssnittet",
     "divergens": "Positiv divergens i RSI(14) senaste 20 dagarna",
+    "stigande_volym": "Stigande stängningar med ökande volym (minst 2 av 3, omsättning över fallets och minst 20-dagarssnittet)",
 }
-OTHERS = ("stod", "volym", "divergens")
+OTHERS = ("stod", "volym", "divergens", "stigande_volym")
 
 
 def _sma(c: list[float], i: int, n: int) -> float | None:
@@ -136,7 +138,11 @@ def confirmations(st: dict, o: list[float], h: list[float], lo: list[float], c: 
         l1 = min(early, key=lambda k: c[k])
         l2 = min(recent, key=lambda k: c[k])
         div = (c[l2] < c[l1] and rsi14[l1] is not None and rsi14[l2] is not None and rsi14[l2] > rsi14[l1])
-    return {"vandning": bool(reversal), "stod": support, "volym": bool(volume), "divergens": bool(div)}
+    import rising
+
+    rv = rising.rising_volume(c, v, i, top)
+    return {"vandning": bool(reversal), "stod": support, "volym": bool(volume), "divergens": bool(div),
+            "stigande_volym": bool(rv and rv["ok"])}
 
 
 def others_ok(conf: dict[str, bool | None]) -> bool:
@@ -180,6 +186,7 @@ HISTORY_GROUPS = {
     "vandning_stod": "Vändning och stöd",
     "vandning_volym": "Vändning och lägre omsättning efter botten",
     "vandning_divergens": "Vändning och divergens",
+    "vandning_stigande_volym": "Vändning och stigande stängningar med ökande volym",
 }
 
 

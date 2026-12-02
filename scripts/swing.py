@@ -63,6 +63,7 @@ import bbrekyl  # noqa: E402
 import levels  # noqa: E402
 import momentum  # noqa: E402
 import oversald  # noqa: E402
+import rising  # noqa: E402
 import peaks  # noqa: E402
 import vcp  # noqa: E402
 import pullback  # noqa: E402
@@ -385,6 +386,10 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
         pb_levels = pullback.levels(h, lo, atr, i, pb_state) if pb_labels else None
         pb = {"state": pb_state, "levels": pb_levels}
         if pb_levels is not None:
+            # Stigande stängningar med ökande volym (scripts/rising.py), toppen som stoppets (stop_days); information.
+            pb["rising_volume"] = rising.rising_volume(
+                c, [x.volume for x in b], i, rising.top_since(h, i - pullback.THRESHOLDS["stop_days"] + 1, i))
+        if pb_levels is not None:
             # Gårdagens stängning mot Bollingerbanden (bollinger.position); uppdateras under dagen av bollinger.py.
             pb["bollinger"] = position(c[i], *bands(c[:i + 1]), pb_levels["ref"], pb_levels["stop"])
             # A-läget (pullback.a_level): nivån överst i strategin; information, ingen påverkan på rangen.
@@ -447,6 +452,7 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
                        "momentum": dict(momentum.THRESHOLDS),
                        "vcp": {**vcp.THRESHOLDS, "ranking": dict(vcp.RANK_THRESHOLDS)},
                        "oversald": dict(oversald.THRESHOLDS),
+                       "rising_volume": dict(rising.THRESHOLDS),
                        "peaks": dict(peaks.THRESHOLDS)},
         "ranking_criteria": dict(ranking.CRITERIA),
         "a_level_criteria": dict(pullback.A_CRITERIA),
@@ -549,6 +555,9 @@ def bb_strategy(b: list[Bar], o: list[float], h: list[float], lo: list[float], c
     lv["breakout"]["report"] = report
     out["levels"] = lv
     out["bollinger"] = position(c[i], *bands(c[:i + 1]), lv["ref"], lv["stop"])
+    # Stigande stängningar med ökande volym (scripts/rising.py), toppen sedan utbrottsdagen; information.
+    out["rising_volume"] = rising.rising_volume(c, [x.volume for x in b], i,
+                                                rising.top_since(h, i - lv["breakout"]["days_ago"], i))
     meas = bbrekyl.measures(lv, out["bollinger"]["upper_r"], c, i)
     crit = bbrekyl.criteria(meas)
     out["rank"] = {"rank": None, "score": sum(crit.values()), "criteria": crit, "measures": meas}

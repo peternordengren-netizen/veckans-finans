@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   decidedShareText, isPullbackLabel, labelClass, labelCounts, levelText, netText, priceText, reportText, riskText, shareText,
   altStopText, bbLevelText, ciShareText, evalName, evalTraits, ppText, successCount, rsiWarnText, sectorOutcomeText, weeklyOutcomeText, rotationChangeText, breakoutLines, criteriaLines, depthsText, momentumText, todayVolumeText, volumeRuleLines, missingText, resistanceRText, todayInvalid, todayLines, todayOrder, TODAY_STATUS,
-  aLevelLines, backShareText, peakTexts, peakTitle,
+  aLevelLines, backShareText, peakTexts, peakTitle, risingLine,
   bollingerSourceText, chipText, pctBText, rankText, rankTitle, rText, signalText, srDistText, srInsideText, srLevelText, upperRText, vsBaseText,
 } from "../src/lib/swing.ts";
 
@@ -287,4 +287,9 @@ test("A-lägets krav som text", () => {
     "? Ingen rapport (rapportkalendern saknas)",
   ]);
   assert.deepEqual(aLevelLines(null, texts), []);
+});
+
+test("stigande stängningar med ökande volym som rad", () => {
+  assert.deepEqual(risingLine({ ok: true, up_days: 2 }), { ok: true, text: "Stigande stängningar med ökande volym (2 av 3 dagar upp; information, ingår inte i rangen)" });
+  assert.equal(risingLine(null), null);
 });

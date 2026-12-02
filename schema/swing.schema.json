@@ -157,6 +157,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "rising_volume": {
+          "type": "object",
+          "description": "Trösklar för Stigande stängningar med ökande volym (scripts/rising.py THRESHOLDS); saknas i äldre filer."
+        },
         "oversald": {
           "type": "object",
           "description": "Trösklar för Översåld med bekräftelse (scripts/oversald.py THRESHOLDS); saknas i äldre filer."
@@ -576,6 +580,17 @@
                   }
                 }
               },
+              "rising_volume": {
+                "type": ["object", "null"],
+                "description": "Stigande stängningar med ökande volym (scripts/rising.py): information, ingår inte i rangen. Saknas i äldre filer.",
+                "additionalProperties": false,
+                "required": ["ok", "up_days", "up_volume_min", "decline_volume", "avg20"],
+                "properties": {
+                  "ok": {"type": "boolean"}, "up_days": {"type": "integer"},
+                  "up_volume_min": {"type": ["number", "null"]}, "decline_volume": {"type": ["number", "null"]},
+                  "avg20": {"type": "number"}
+                }
+              },
               "a_level": {
                 "type": ["object", "null"],
                 "description": "A-läget (scripts/pullback.py a_level): ok när alla krav är uppfyllda; ingen påverkan på rangen. null med för kort historik; bara när levels finns; saknas i äldre filer.",
@@ -716,6 +731,17 @@
             "additionalProperties": false,
             "required": ["state", "levels"],
             "properties": {
+              "rising_volume": {
+                "type": ["object", "null"],
+                "description": "Stigande stängningar med ökande volym (scripts/rising.py): information, ingår inte i rangen. Saknas i äldre filer.",
+                "additionalProperties": false,
+                "required": ["ok", "up_days", "up_volume_min", "decline_volume", "avg20"],
+                "properties": {
+                  "ok": {"type": "boolean"}, "up_days": {"type": "integer"},
+                  "up_volume_min": {"type": ["number", "null"]}, "decline_volume": {"type": ["number", "null"]},
+                  "avg20": {"type": "number"}
+                }
+              },
               "state": {
                 "type": ["object", "null"],
                 "additionalProperties": false,
