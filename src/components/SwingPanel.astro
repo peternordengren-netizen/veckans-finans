@@ -758,7 +758,8 @@ const ppFmt = (v: number | null) =>
   </p>
 
   <p class="a-bar" data-os-bar hidden>
-    Bekräftad = vändning (krav) och minst en av stöd, lägre omsättning efter botten och divergens. Claude gör
+    "Föll med kollega" (överst): bolaget föll med en kollega i Händelser i sektorn utan egen nyhet sedan fallet
+    började. Bekräftad = vändning (krav) och minst en av stöd, lägre omsättning efter botten och divergens. Claude gör
     nyhetskontrollen för bolag med egna pressmeddelanden sedan fallet började; ett negativt pressmeddelande utesluter
     bolaget.
     {(() => {
@@ -795,12 +796,21 @@ const ppFmt = (v: number | null) =>
                 data-vc-invalid={r.labels.some((l) => vcLabels.includes(l)) && todayInvalid(r.vcp?.today?.status) ? "1" : undefined}
                 data-os-invalid={r.labels.some((l) => osLabels.includes(l)) && todayInvalid(r.oversald?.today?.status) ? "1" : undefined}
                 data-os-excluded={osExcluded(r) ? "1" : undefined}
+                data-os-peer={r.labels.some((l) => osLabels.includes(l)) && r.oversald?.peer_fall?.length ? "1" : undefined}
                 data-event={evRole.get(r.ticker)}
                 data-pb-a={isPbCand(r) && r.pullback?.a_level?.ok ? "1" : undefined}
                 data-insider={insRole.has(r.ticker) ? "1" : undefined}
               >
                 <th scope="row" data-v={r.name}>
                   <span class="name">{r.name}</span> <span class="ticker">{r.ticker}</span>
+                  {r.labels.some((l) => osLabels.includes(l)) && r.oversald?.peer_fall?.length ? (
+                    <span
+                      class="sub a-level"
+                      title={r.oversald.peer_fall.map((f) => `${shortDate(f.day)}: föll med ${f.event_name} (${ppFmt(f.event_vs_index_pp)} mot index), själv ${ppFmt(f.vs_index_pp)}, utan egen nyhet`).join("\n")}
+                    >
+                      Föll med kollega
+                    </span>
+                  ) : null}
                   {isPbCand(r) && r.pullback?.a_level?.ok && (
                     <span class="sub a-level" title={["A-läge (Pullback i trend), alla krav uppfyllda:", ...aLevelLines(r.pullback.a_level, swing.aLevelCriteria), "Information; påverkar inte rangen."].join("\n")}>A-läge</span>
                   )}
@@ -1145,6 +1155,11 @@ const ppFmt = (v: number | null) =>
                             {conf.map(([k, ok]) => (
                               <span class:list={["sub rule", ok === true ? "rule-ok" : "rule-no"]}>
                                 <span aria-label={ok === true ? "uppfyllt" : ok === null ? "kunde inte prövas" : "ej uppfyllt"}>{ok === true ? "✓" : ok === null ? "?" : "✗"}</span> {swing.oversaldConfirmations[k] ?? k}
+                              </span>
+                            ))}
+                            {os.peer_fall?.map((f) => (
+                              <span class="sub">
+                                Föll med kollega {shortDate(f.day)}: {f.event_name} {ppFmt(f.event_vs_index_pp)}, själv {ppFmt(f.vs_index_pp)} mot index, utan egen nyhet
                               </span>
                             ))}
                             <span
@@ -1760,7 +1775,9 @@ const ppFmt = (v: number | null) =>
       root.dataset.strategy === "pullback" ? (r.dataset.pbA === "1" ? 0 : 2) + (r.dataset.pbInvalid === "1" ? 1 : 0)
         : root.dataset.strategy === "bbrekyl" ? r.dataset.bbInvalid === "1"
           : root.dataset.strategy === "vcp" ? r.dataset.vcInvalid === "1"
-            : root.dataset.strategy === "oversald" ? r.dataset.osInvalid === "1" : false);
+            : root.dataset.strategy === "oversald"
+              // Föll med kollega först (giltiga, sedan ogiltiga), därefter övriga.
+              ? (r.dataset.osPeer === "1" ? 0 : 2) + (r.dataset.osInvalid === "1" ? 1 : 0) : false);
     applyFilter();
     setupFullWidth(root);
     setupStickyHeader(root);

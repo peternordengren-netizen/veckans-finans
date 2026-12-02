@@ -71,6 +71,11 @@ uppmaning och säger inget säkert om hur det går nästa gång.
    rekordnivåerna och rapportkalendern (a_level_filled = true). Sammanställningen ("pullback_a"): andel lyckade och
    dåliga och snittet mot index efter 5 dagar för uppgångar i A-läge mot övriga Pullback-uppgångar, samma urval som
    de lyckade fallen (full uppföljning, ett fall per uppgång).
+7. Översåld med bekräftelse (scripts/oversald.py), "Föll med kollega": varje swingfil ger en egen ögonblicksbild
+   (oversald/<signaldag>.json) av strategins kandidater (utom de som Claudes nyhetskontroll uteslutit), med
+   "peer_fall" = föll med en kollega i Händelser i sektorn utan egen nyhet sedan fallet började. Rörelsen mot index
+   följs upp efter 1, 3 och 5 handelsdagar (EVENT_HORIZONS); sammanställningen ("oversald_peer") jämför de som föll
+   med en kollega med övriga kandidater, för alla och för de bekräftade.
 
 Underlaget sparas bara i rådatarepot (data/raw/swing_eval/): <signaldag>.json per ögonblicksbild, summary.json,
 events/<händelsedag>.json och notes/<vecka>.json. Kända begränsningar: dagens bevakningslista (överlevnadsbias), fallen överlappar i tid och är inte
@@ -139,6 +144,7 @@ STRATEGY_ORDER = ("pullback", "bbrekyl", "vcp")
 # Händelser i sektorn (scripts/events.py): kollegornas rörelse följs upp efter 1, 3 och 5 handelsdagar.
 EVENTS_DIR = DATA_DIR / "events"
 EVENTS_SUBDIR = "events"  # ögonblicksbilderna i rådatarepot: swing_eval/events/<händelsedag>.json
+OVERSALD_SUBDIR = "oversald"  # Översåld med bekräftelse: swing_eval/oversald/<signaldag>.json
 EVENT_HORIZONS = (1, 3, 5)  # samma som events.EVENT_HORIZONS
 EVENT_CLASSES = ("bolagsspecifik", "branschgemensam", "ej bedömd")
 STRONG_SIGNALS = {"insyn", "avviker", "52v-högsta", "52v-lägsta", "pe-upp"}
@@ -985,7 +991,11 @@ def update(swing_files: list[dict], bars: dict, instruments: dict, now: datetime
     ev_src = events_dir if events_dir is not None else (EVENTS_DIR if eval_dir == EVAL_DIR else eval_dir / "_inga")
     ev_snaps, ev_changed = update_events(bars, yahoo, eval_dir, ev_src, keep_open)
     summ["events_outcomes"] = events_outcomes(ev_snaps)
-    return all_snaps, summ, save(all_snaps, summ, eval_dir) + ev_changed
+    # Översåld med bekräftelse: Claudes uteslutningar läses bara för den riktiga utvärderingen.
+    excluded = oversald_excluded_by_date() if eval_dir == EVAL_DIR else {}
+    os_snaps, os_changed = update_oversald(swing_files, bars, yahoo, eval_dir, excluded, keep_open)
+    summ["oversald_peer"] = oversald_peer_outcomes(os_snaps)
+    return all_snaps, summ, save(all_snaps, summ, eval_dir) + ev_changed + os_changed
 
 
 def fill_a_level(snaps, bars: dict, records: dict[str, dict], calendar_dir: Path | None = None) -> int:
@@ -1115,6 +1125,98 @@ def update_events(bars: dict, yahoo: dict[str, str], eval_dir: Path = EVAL_DIR, 
             p.write_text(text, encoding="utf-8")
             changed.append((p, f"{RAW_SUBDIR}/{EVENTS_SUBDIR}/{day}.json"))
     return sorted(snaps.values(), key=lambda s: s["day"]), changed
+
+
+# --- Översåld med bekräftelse: Föll med kollega ---------------------------------------------------
+
+
+def oversald_excluded_by_date() -> dict[str, set[str]]:
+    """Bolag som Claudes nyhetskontroll uteslutit (negativ nyhet) per swingfilens datum (scripts/oversald_news.py)."""
+    try:
+        import oversald_news
+
+        out: dict[str, set[str]] = {}
+        for c in oversald_news.load().get("cases", []):
+            if oversald_news.excluded(c):
+                out.setdefault(c["swing_date"], set()).add(c["ticker"])
+        return out
+    except Exception as exc:  # noqa: BLE001
+        print(f"Utvärdering: nyhetskontrollen (Översåld) kunde inte läsas ({type(exc).__name__})", file=sys.stderr)
+        return {}
+
+
+def oversald_snapshot(swing: dict, yahoo: dict[str, str], excluded: set[str] = frozenset()) -> dict | None:
+    """Ögonblicksbild av Översåld med bekräftelse i en swingfil: kandidaterna (utom uteslutna) med "Föll med kollega";
+    None utan kandidater eller i äldre filer utan "peer_fall"."""
+    labels = set((swing.get("strategies") or {}).get("oversald", {}).get("labels", []))
+    cands = [c for c in swing.get("companies", []) if labels & set(c["labels"]) and c.get("oversald")
+             and "peer_fall" in c["oversald"] and c["ticker"] not in excluded]
+    if not cands or not swing.get("as_of"):
+        return None
+    return {"schema_version": 1, "day": swing["as_of"], "swing_date": swing["date"], "entries": [
+        {"ticker": c["ticker"], "name": c["name"], "yahoo_ticker": yahoo.get(c["ticker"]),
+         "confirmed": c["oversald"]["confirmed"], "peer_fall": bool(c["oversald"]["peer_fall"]),
+         "peer_events": [f["event_name"] for f in c["oversald"]["peer_fall"]], "follow": {}}
+        for c in sorted(cands, key=lambda c: c["name"])]}
+
+
+def update_oversald(swing_files: list[dict], bars: dict, yahoo: dict[str, str], eval_dir: Path = EVAL_DIR,
+                    excluded: dict[str, set[str]] | None = None, keep_open: int | None = KEEP_OPEN_DAYS
+                    ) -> tuple[list[dict], list[tuple[Path, str]]]:
+    """Ögonblicksbilderna för Översåld med bekräftelse (nya läggs till ur swingfilerna) och uppföljningen efter
+    EVENT_HORIZONS dagar (follow_up, samma mått som övriga fall). Returnerar (ögonblicksbilder, ändrade filer)."""
+    d = eval_dir / OVERSALD_SUBDIR
+    snaps: dict[str, dict] = {}
+    for p in sorted(d.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json")) if d.exists() else []:
+        try:
+            snaps[p.stem] = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"Utvärdering: översåld {p.name} kunde inte läsas ({exc}), hoppar över", file=sys.stderr)
+    for sw in swing_files:
+        if sw.get("as_of") and sw["as_of"] not in snaps:
+            s = oversald_snapshot(sw, yahoo, (excluded or {}).get(sw.get("date"), set()))
+            if s:
+                snaps[sw["as_of"]] = s
+    last = max((b.day for b in bars.get(INDEX_TICKER, [])), default=None)
+    for s in snaps.values():
+        if last and (keep_open is None or (last - date.fromisoformat(s["day"])).days <= keep_open):
+            follow_up(s, bars)
+    changed = []
+    if snaps:
+        d.mkdir(parents=True, exist_ok=True)
+    for day, s in sorted(snaps.items()):
+        p = d / f"{day}.json"
+        text = _dump(s)
+        if not p.exists() or p.read_text(encoding="utf-8") != text:
+            p.write_text(text, encoding="utf-8")
+            changed.append((p, f"{RAW_SUBDIR}/{OVERSALD_SUBDIR}/{day}.json"))
+    return sorted(snaps.values(), key=lambda s: s["day"]), changed
+
+
+def oversald_peer_outcomes(snaps: list[dict]) -> dict:
+    """Föll med kollega mot övriga kandidater i Översåld med bekräftelse: rörelsen mot index efter EVENT_HORIZONS
+    dagar (antal, snitt, median och andelen bättre än index med 95 % intervall), för alla och för de bekräftade."""
+    groups = {g: {str(k): [] for k in EVENT_HORIZONS}
+              for g in ("peer_fall", "others", "peer_fall_confirmed", "others_confirmed")}
+    counts = {g: 0 for g in groups}
+    for s in snaps:
+        for e in s["entries"]:
+            g = "peer_fall" if e["peer_fall"] else "others"
+            for grp in (g, f"{g}_confirmed") if e.get("confirmed") else (g,):
+                counts[grp] += 1
+                for k in EVENT_HORIZONS:
+                    f = e["follow"].get(str(k))
+                    if f:
+                        groups[grp][str(k)].append(f["vs_index_pp"])
+    return {
+        "period": {"start": snaps[0]["day"] if snaps else None, "end": snaps[-1]["day"] if snaps else None},
+        "horizons": list(EVENT_HORIZONS), "cases": counts,
+        "groups": {g: {k: _event_stats(v) for k, v in hs.items()} for g, hs in groups.items()},
+        "note": "Kandidaterna i Översåld med bekräftelse vid varje signaldag (samma bolag kan finnas flera dagar i rad), "
+                "utom de som Claudes nyhetskontroll uteslutit. Föll med kollega = föll med i en negativ händelse i "
+                "sektorn utan egen nyhet sedan fallet började. Rörelsen mot index från signaldagens stängning; andelen "
+                "= andelen bättre än index. Få fall som överlappar i tid; beskriver vad som hänt.",
+    }
 
 
 def _event_stats(vals: list[float]) -> dict:

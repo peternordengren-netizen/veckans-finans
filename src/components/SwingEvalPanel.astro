@@ -316,6 +316,46 @@ const CLASS_TEXT: Record<string, string> = {
   </section>
 
   {
+    ev.oversald_peer && (ev.oversald_peer.cases.peer_fall + ev.oversald_peer.cases.others) > 0 && (() => {
+      const op = ev.oversald_peer!;
+      return (
+        <section class="eval-oversald" aria-labelledby="eval-oversald">
+          <h3 id="eval-oversald">Översåld med bekräftelse: föll med kollega mot övriga</h3>
+          <p class="note">
+            {day(op.period.start)} – {day(op.period.end)}. Rörelsen mot index efter 1, 3 och 5 dagar: snittet i
+            procentenheter och andelen bättre än index. {op.note}
+          </p>
+          <div class="hist-wrap">
+            <table class="hist" data-eval="oversald-peer">
+              <thead>
+                <tr>
+                  <th scope="col">Kandidater</th>
+                  <th scope="col" class="num">Fall</th>
+                  {op.horizons.map((k) => <th scope="col" class="num">Efter {k} {k === 1 ? "dag" : "dagar"}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {([
+                  ["peer_fall", "Föll med kollega"],
+                  ["others", "Övriga"],
+                  ["peer_fall_confirmed", "Föll med kollega, bekräftade"],
+                  ["others_confirmed", "Övriga, bekräftade"],
+                ] as const).map(([g, name]) => (
+                  <tr>
+                    <th scope="row">{name}</th>
+                    <td class="num">{op.cases[g]}</td>
+                    {op.horizons.map((k) => <td class="num">{eventOutcomeText(op.groups[g][String(k)])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      );
+    })()
+  }
+
+  {
     ev.pullback_a && (ev.pullback_a.a.cases + ev.pullback_a.others.cases) > 0 && (
       <section class="eval-a-level" aria-labelledby="eval-a-level">
         <h3 id="eval-a-level">A-läge i Pullback i trend mot övriga</h3>

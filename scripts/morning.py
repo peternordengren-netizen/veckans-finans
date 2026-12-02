@@ -421,6 +421,10 @@ def main(argv: list[str] | None = None, fetch_bars: BarFetcher = yahoo_bars,
           f"{sum(len(c['items']) for c in data['news'])} nyheter för {len(data['news'])} bolag, "
           f"insyn {len(data['insider']['companies'])} bolag, "
           f"kurssignaler {len(data['price']['companies'])} bolag, {len(data['errors'])} fel -> {out}")
+    # Händelser i sektorn: saknas kvällens fil byggs den nu (samma hämtning som Swing), före Swing
+    # ("Föll med kollega" i Översåld med bekräftelse läser händelserna).
+    if not (DATA_DIR / "events" / f"{today}.json").exists() and data["price"]["day"]:
+        write_events_for(today, date.fromisoformat(data["price"]["day"]), now, instruments, fetch_once)
     if swing_ready(today):
         print(f"Swing {today} finns redan från kvällens bygge.")
     else:
@@ -428,9 +432,6 @@ def main(argv: list[str] | None = None, fetch_bars: BarFetcher = yahoo_bars,
     # Rotationer: saknas kvällens fil byggs den nu (förra handelsdagens stängning).
     if not (DATA_DIR / "rotation" / f"{today}.json").exists() and data["price"]["day"]:
         write_rotation_for(today, date.fromisoformat(data["price"]["day"]), now, instruments, fetch_once)
-    # Händelser i sektorn: saknas kvällens fil byggs den nu (samma hämtning som Swing).
-    if not (DATA_DIR / "events" / f"{today}.json").exists() and data["price"]["day"]:
-        write_events_for(today, date.fromisoformat(data["price"]["day"]), now, instruments, fetch_once)
     # Insynsförsäljning utan dålig nyhet: morgonens FI-hämtning kan ge sena publiceringar (samma hämtning som Swing).
     write_insider_for(today, now, instruments, fetch_once)
     if data["retry"]:
@@ -549,10 +550,12 @@ def evening(today: date, now: datetime, fetch_bars: BarFetcher = yahoo_bars, eve
     if not complete:
         print(f"Dagens kurser ({today}) saknas än hos Yahoo – Swing byggs inte; nytt försök 21:00, annars tar morgonen det.")
         return 2
+    # Händelser i sektorn före Swing: "Föll med kollega" i Översåld med bekräftelse läser dagens händelser.
+    if write_swing_fn is None:
+        write_events_for(target, today, now, instruments, fetch_once)
     (write_swing_fn or write_swing)(target, now, instruments, fetch_once)
     if write_swing_fn is None:
         write_rotation_for(target, today, now, instruments, fetch_once)
-        write_events_for(target, today, now, instruments, fetch_once)
         write_insider_for(target, now, instruments, fetch_once)
     return 0
 
@@ -646,7 +649,7 @@ def write_swing(today: date, now: datetime, instruments: dict[str, Instrument], 
         tickers = [i.yahoo_ticker for i in swing.priced(instruments, today).values()]
         bars = fetch([*tickers, INDEX_TICKER], today - timedelta(days=swing.HISTORY_DAYS), today - timedelta(days=1))
         data = swing.build(today, now, instruments, bars, swing.latest_reports(today), peaks.load_records(),
-                           swing.upcoming_reports(today))
+                           swing.upcoming_reports(today), swing.peer_falls(today))
         out = swing.write(data, instruments)
         if out:
             print(swing.summary(data, out))

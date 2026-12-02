@@ -838,6 +838,12 @@ Beskriver ett läge, inga uppmaningar.
    "Claudes tolkning", med samma kontroll som i Insynsförsäljning. Kommer nya pressmeddelanden görs bedömningen om.
    Ett negativt pressmeddelande utesluter bolaget: det räknas inte i rullistan, döljs i tabellen (listas som
    uteslutet ovanför) och tas inte med i notisen.
+   **Föll med kollega** (`peer_fall`, `swing.peer_falls`): bolaget föll med en kollega i Händelser i sektorn (en
+   negativ händelse där bolaget var kollega och "föll med", utan egen nyhet) sedan fallet började. Markeras under
+   namnet och i bekräftelsekolumnen, och sorteras först i strategin. Kvällsbygget skriver därför händelserna före
+   Swing (och morgonens reserv likaså). Utvärderingen följer dem separat (`oversald/<signaldag>.json` i rådatarepot,
+   `oversald_peer` i sammanställningen): rörelsen mot index efter 1, 3 och 5 dagar för de som föll med en kollega mot
+   övriga kandidater, för alla och för de bekräftade (uteslutna bolag räknas inte).
 4. **Status i dag** vid Bollingerkontrollerna 09:20 och 13:20 (`oversald` i kontrollfilen): när kursen passerat
    gårdagens high (en vändning) "Bekräftad under dagen" om minst en av de övriga bekräftelserna redan finns, annars
    "Vändning under dagen, väntar på stöd, volym eller divergens"; "Under gårdagens high" annars, och "Ogiltig: under

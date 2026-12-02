@@ -862,7 +862,12 @@
               "confirmations": {"type": "object", "additionalProperties": {"type": ["boolean", "null"]}},
               "confirmed": {"type": "boolean"},
               "levels": {"type": "object"},
-              "labels": {"type": "array", "items": {"type": "string"}}
+              "labels": {"type": "array", "items": {"type": "string"}},
+              "peer_fall": {
+                "type": "array",
+                "description": "Föll med kollega: negativa händelser i sektorn sedan fallet började där bolaget föll med utan egen nyhet (scripts/swing.py peer_falls). Saknas i äldre filer.",
+                "items": {"type": "object"}
+              }
             }
           },
           "peaks": {

@@ -269,6 +269,9 @@ export interface OversaldPart {
   today?: PullbackToday;
   /** Nyhetskontrollen (data/oversald/news.json, scripts/oversald_news.py); saknas när den inte gjorts än. */
   news?: OversaldNews | null;
+  /** Föll med kollega: negativa händelser i sektorn sedan fallet började där bolaget föll med utan egen nyhet
+   *  (saknas i äldre filer). */
+  peer_fall?: { day: string; event_ticker: string; event_name: string; event_vs_index_pp: number; vs_index_pp: number }[];
 }
 /** Nyhetskontrollen för ett bolag i Översåld med bekräftelse: pressmeddelandena sedan fallet började och bedömningen
  *  (Claudes tolkning, eller regeln när inga pressmeddelanden finns); null innan bedömningen gjorts. */
@@ -1180,6 +1183,13 @@ export interface SwingEval {
   sector_recent?: { since: string; sectors: Record<string, SwingEvalRates> };
   /** Kandidaternas utfall vecka för vecka, med pil mot veckan före (saknas i äldre filer). */
   weekly_outcomes?: (SwingEvalRates & { week: string; days: number; share_arrow: string | null; bad_arrow: string | null })[];
+  /** Översåld med bekräftelse: Föll med kollega mot övriga kandidater, efter 1, 3 och 5 dagar (saknas i äldre filer). */
+  oversald_peer?: {
+    period: { start: string | null; end: string | null }; horizons: number[];
+    cases: Record<"peer_fall" | "others" | "peer_fall_confirmed" | "others_confirmed", number>;
+    groups: Record<"peer_fall" | "others" | "peer_fall_confirmed" | "others_confirmed", Record<string, EventOutcome>>;
+    note: string;
+  };
   /** A-läget i Pullback i trend mot övriga Pullback-uppgångar (saknas i äldre filer). */
   pullback_a?: {
     a: PullbackAEval; others: PullbackAEval;

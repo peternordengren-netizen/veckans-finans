@@ -306,9 +306,43 @@ def upcoming_reports(today: date, days: int = pullback.A_THRESHOLDS["report_days
     return out
 
 
+PEER_FALL_DAYS = 45  # Händelser i sektorn så här många dagar bakåt för "Föll med kollega" (Översåld med bekräftelse)
+
+
+def peer_falls(today: date, events_dir: Path | None = None, days: int = PEER_FALL_DAYS) -> dict[str, list[dict]]:
+    """Bolag som föll med en kollega i Händelser i sektorn (scripts/events.py): kollegor som följde med ("föll med",
+    utan eget pressmeddelande) i en negativ händelse de senaste `days` dagarna, per ticker, med händelsedagen,
+    händelsebolaget och kollegans rörelse mot index samma dag."""
+    import events
+
+    d = events_dir or events.EVENTS_DIR
+    since = (today - timedelta(days=days)).isoformat()
+    out: dict[str, list[dict]] = {}
+    seen: set[tuple[str, str, str]] = set()
+    for p in sorted(d.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json")) if d.exists() else []:
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        day = data.get("as_of") or ""
+        if day < since or day >= today.isoformat():
+            continue
+        for e in data.get("events", []):
+            if e.get("direction") != "ned":
+                continue
+            for pe in e.get("peers", []):
+                key = (pe["ticker"], day, e["ticker"])
+                if pe.get("followed") and not pe.get("own_news") and key not in seen:
+                    seen.add(key)
+                    out.setdefault(pe["ticker"], []).append({
+                        "day": day, "event_ticker": e["ticker"], "event_name": e["name"],
+                        "event_vs_index_pp": e["vs_index_pp"], "vs_index_pp": pe["vs_index_pp"]})
+    return out
+
+
 def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: dict[str, list[Bar]],
           reports: dict[str, dict], records: dict[str, dict] | None = None,
-          report_soon: set[str] | None = None) -> dict:
+          report_soon: set[str] | None = None, peer_fall: dict[str, list[dict]] | None = None) -> dict:
     """Swingfilen. records = rekordnivåerna per bolag (peaks.load_records); utan dem bara 52v-flaggorna.
     report_soon = bolag med rapport de närmaste dagarna (upcoming_reports; None = okänt), för A-läget."""
     active = priced(instruments, today)
@@ -373,7 +407,7 @@ def build(today: date, now: datetime, instruments: dict[str, Instrument], bars: 
             crit = ranking.criteria(meas)
             pb["rank"] = {"rank": None, "score": sum(crit.values()), "criteria": crit, "measures": meas}
         bb = bb_strategy(b, o, h, lo, c, i, atr, rep)
-        osd = oversald_strategy(b, o, h, lo, c, i, atr, sr)
+        osd = oversald_strategy(b, o, h, lo, c, i, atr, sr, (peer_fall or {}).get(t, []))
         # Momentum-utbrott (VCP): RS-percentilen jämförs mot alla bolag, så måtten räknas efter loopen.
         vcp_input[t] = (o, h, lo, c, [x.volume for x in b], i, atr)
         # RSI(14) och Stoch RSI för strategivyerna (scripts/momentum.py), bara för kandidaterna; ingen påverkan på
@@ -477,9 +511,11 @@ def vcp_strategy(companies: list[dict], vcp_input: dict[str, tuple]) -> None:
 
 
 def oversald_strategy(b: list[Bar], o: list[float], h: list[float], lo: list[float], c: list[float], i: int,
-                      atr: float | None, sr: dict | None) -> dict | None:
+                      atr: float | None, sr: dict | None, falls: list[dict] | None = None) -> dict | None:
     """Översåld med bekräftelse (scripts/oversald.py) för ett bolag: steg 1, bekräftelserna (kursvillkoren; Claudes
-    nyhetskontroll görs efteråt, scripts/oversald_news.py) och nivåerna; None när bolaget inte är översålt."""
+    nyhetskontroll görs efteråt, scripts/oversald_news.py), nivåerna och "Föll med kollega" (peer_fall: negativa
+    händelser i sektorn sedan fallet började där bolaget föll med utan egen nyhet, ur peer_falls); None när bolaget
+    inte är översålt."""
     rsi2, rsi14 = rsi(c, 2), rsi(c, 14)
     days = [x.day for x in b]
     st = oversald.state(days, o, h, lo, c, rsi2, rsi14, i)
@@ -488,7 +524,8 @@ def oversald_strategy(b: list[Bar], o: list[float], h: list[float], lo: list[flo
     conf = oversald.confirmations(st, o, h, lo, c, [x.volume for x in b], rsi14, i, atr)
     return {"state": {k: v for k, v in st.items() if not k.endswith("_index")}, "confirmations": conf,
             "confirmed": oversald.confirmed(conf), "levels": oversald.levels_of(st, atr, (sr or {}).get("resistance")),
-            "labels": oversald.labels(st, conf)}
+            "labels": oversald.labels(st, conf),
+            "peer_fall": [f for f in (falls or []) if st["top_day"] <= f["day"] <= days[i].isoformat()]}
 
 
 def bb_strategy(b: list[Bar], o: list[float], h: list[float], lo: list[float], c: list[float], i: int,
@@ -558,7 +595,8 @@ def main(argv: list[str] | None = None, fetch: BarFetcher = yahoo_bars, now: dat
     instruments = load_instruments()
     tickers = [i.yahoo_ticker for i in priced(instruments, today).values()]
     bars = fetch([*tickers, INDEX_TICKER], today - timedelta(days=HISTORY_DAYS), today - timedelta(days=1))
-    data = build(today, now, instruments, bars, latest_reports(today), peaks.load_records(), upcoming_reports(today))
+    data = build(today, now, instruments, bars, latest_reports(today), peaks.load_records(), upcoming_reports(today),
+                 peer_falls(today))
     out = write(data, instruments)
     if out is None:
         return 1

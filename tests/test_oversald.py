@@ -239,3 +239,80 @@ def test_history_groups():
     assert set(out) == set(oversald.HISTORY_GROUPS)
     assert out["alla"]["cases"] == len(cases) == out["bekraftad"]["cases"] + out["ej_bekraftad"]["cases"]
     assert out["bekraftad"]["5"]["better"] == 1.0
+
+
+# --- Föll med kollega ---------------------------------------------------------------------------------
+
+
+def event_file(d, as_of, direction="ned", followed=True, own_news=False, peer="ALFA"):
+    import json
+
+    data = {"date": as_of, "as_of": as_of, "events": [{
+        "ticker": "BETA", "name": "Betabolaget", "direction": direction, "vs_index_pp": -9.5,
+        "peers": [{"ticker": peer, "name": "Alfaverken", "followed": followed, "own_news": own_news,
+                   "vs_index_pp": -3.1}]}]}
+    (d / f"{as_of}.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_peer_falls_from_events(tmp_path):
+    event_file(tmp_path, "2026-01-12")
+    event_file(tmp_path, "2026-01-13", direction="upp")  # uppåt räknas inte
+    event_file(tmp_path, "2026-01-14", followed=False)  # följde inte med
+    event_file(tmp_path, "2026-01-15", peer="GAMMA")
+    pf = swing.peer_falls(date(2026, 1, 20), events_dir=tmp_path)
+    assert set(pf) == {"ALFA", "GAMMA"} and [f["day"] for f in pf["ALFA"]] == ["2026-01-12"]
+    assert pf["ALFA"][0]["event_name"] == "Betabolaget" and pf["ALFA"][0]["vs_index_pp"] == -3.1
+    # Händelser från dagen själv eller senare och för gamla räknas inte.
+    assert swing.peer_falls(date(2026, 1, 12), events_dir=tmp_path) == {}
+    assert swing.peer_falls(date(2026, 4, 1), events_dir=tmp_path) == {}
+
+
+def test_peer_fall_since_decline_in_swing_file():
+    b = dip()
+    bars = {"ALFA.ST": b, INDEX_TICKER: bars_from([100.0] * len(b))}
+    today = b[-1].day + timedelta(days=1)
+    st_top = os_of(b)["state"]["top_day"]
+    before = (date.fromisoformat(st_top) - timedelta(days=3)).isoformat()
+    falls = {"ALFA": [{"day": b[-1].day.isoformat(), "event_ticker": "BETA", "event_name": "Betabolaget",
+                       "event_vs_index_pp": -9.5, "vs_index_pp": -3.1},
+                      {"day": before, "event_ticker": "BETA", "event_name": "Betabolaget", "event_vs_index_pp": -8.0,
+                       "vs_index_pp": -2.5}]}
+    data = swing.build(today, datetime.now(TZ), INST, bars, {}, peer_fall=falls)
+    o = data["companies"][0]["oversald"]
+    assert [f["day"] for f in o["peer_fall"]] == [b[-1].day.isoformat()]  # bara sedan fallet började
+    assert validate_swing(data, INST).errors == []
+
+
+def test_oversald_snapshot_and_outcomes(tmp_path):
+    import swing_eval
+
+    b = dip()
+    days = [x.day for x in b]
+    ext = bars_from([x.close for x in b] + [b[-1].close * 1.02 ** k for k in range(1, 7)])
+    idx = bars_from([100.0] * len(ext))
+    bars = {"ALFA.ST": ext, "BETA.ST": ext, INDEX_TICKER: idx}
+    sw = {"date": (days[-1] + timedelta(days=1)).isoformat(), "as_of": days[-1].isoformat(),
+          "strategies": {"oversald": {"labels": list(oversald.LABELS)}},
+          "companies": [
+              {"ticker": "ALFA", "name": "Alfaverken", "labels": ["oversald-vantar"],
+               "oversald": {"confirmed": False, "peer_fall": [{"event_name": "Betabolaget"}]}},
+              {"ticker": "BETA", "name": "Betabolaget", "labels": ["oversald-bekraftad"],
+               "oversald": {"confirmed": True, "peer_fall": []}},
+              {"ticker": "GAMMA", "name": "Gammagruppen", "labels": ["oversald-vantar"],
+               "oversald": {"confirmed": False, "peer_fall": []}}]}
+    yahoo = {"ALFA": "ALFA.ST", "BETA": "BETA.ST", "GAMMA": "GAMMA.ST"}
+    snaps, changed = swing_eval.update_oversald([sw], bars, yahoo, tmp_path, excluded={sw["date"]: {"GAMMA"}},
+                                                keep_open=None)
+    assert len(snaps) == 1 and changed[0][1] == f"swing_eval/oversald/{days[-1]}.json"
+    e = {x["ticker"]: x for x in snaps[0]["entries"]}
+    assert set(e) == {"ALFA", "BETA"} and e["ALFA"]["peer_fall"] and not e["BETA"]["peer_fall"]  # Gamma utesluten
+    assert set(e["ALFA"]["follow"]) == {"1", "2", "3", "4", "5"}
+    out = swing_eval.oversald_peer_outcomes(snaps)
+    assert out["cases"] == {"peer_fall": 1, "others": 1, "peer_fall_confirmed": 0, "others_confirmed": 1}
+    assert out["groups"]["peer_fall"]["5"]["n"] == 1 and out["groups"]["peer_fall"]["5"]["same_dir"] == 1
+    # En ny körning lägger inte till samma signaldag igen och ändrar inte ifyllda värden.
+    snaps2, _ = swing_eval.update_oversald([sw], bars, yahoo, tmp_path, keep_open=None)
+    assert len(snaps2) == 1 and len(snaps2[0]["entries"]) == 2
+    # Äldre swingfiler utan peer_fall ger ingen ögonblicksbild.
+    old = {**sw, "as_of": "2025-01-02", "companies": [{**sw["companies"][0], "oversald": {"confirmed": False}}]}
+    assert swing_eval.oversald_snapshot(old, yahoo) is None
