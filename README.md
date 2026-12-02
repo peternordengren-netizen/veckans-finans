@@ -848,6 +848,12 @@ Beskriver ett läge, inga uppmaningar.
    perioder från första dagen, bekräftade från den första dagen som bekräftad, aldrig bekräftade, vändning ensam, och
    vändning med var och en av de övriga. Andelen bättre än index efter 3 och 5 dagar. Claudes nyhetskontroll saknas
    bakåt.
+   Körningen 2026-12-02 (2023-11-22 – 2026-12-01): 5 246 översålda perioder, varav 4 280 (82 %) blev bekräftade
+   (med de tidigare, lösare reglerna 87 %). Bättre än index efter 3 och 5 dagar: alla 49,9 % och 49,8 % (+0,1 och
+   +0,2 pe); bekräftade, från bekräftelsedagen, 47,9 % och 47,8 % (0,0 och −0,1 pe); aldrig bekräftade 31,5 % och
+   32,6 % (−1,3 och −1,5 pe); vändning med stöd 48 %, med lägre omsättning 48 %, med divergens 51 % och 47 % (234
+   perioder, ±6). De bekräftade skiljer sig alltså inte från alla översålda; de aldrig bekräftade gick sämre, men
+   "aldrig" avgörs av hur perioden fortsatte (ingen vändning kom), så den jämförelsen bygger delvis på efterhand.
 
 #### Strategin "Insynsförsäljning utan dålig nyhet" (`scripts/insider_sell.py`, `data/insider/cases.json`)
 
