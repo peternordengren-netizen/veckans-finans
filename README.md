@@ -827,7 +827,9 @@ bekräftelserna i Översåld, där den räknas som en av de övriga bekräftelse
 inget fall att jämföra med och visar den inte. Utvärderingen: kännetecknet "bekraftelse:stigande-volym" i mönstren,
 `rising_volume` i sammanställningen (andel lyckade och dåliga och snittet mot index efter 5 dagar, med och utan,
 sedan 2026-12-02) och grupperna med och utan i Översålds egen uppföljning. Historiken för Översåld har gruppen
-"Vändning och stigande stängningar med ökande volym".
+"Vändning och stigande stängningar med ökande volym": körningen 2026-12-02 gav 709 perioder, 50,8 % och 50,9 % bättre
+än index efter 3 och 5 dagar (±4, snitt +0,2 och +0,3 pe), mot 47,7 % och 47,8 % för alla bekräftade och 49,9 % och
+49,8 % för alla översålda. Med bekräftelsen blev 82,2 % av perioderna bekräftade (82 % utan).
 
 #### Strategin "Översåld med bekräftelse" (`scripts/oversald.py`)
 
