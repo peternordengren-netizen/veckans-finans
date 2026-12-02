@@ -1777,11 +1777,12 @@ const ppFmt = (v: number | null) =>
       }
       if (aBar) aBar.hidden = strategy !== "pullback";
       if (goalSetting) goalSetting.hidden = !strategy;
-      renderGoals();
       const osBar = root.querySelector<HTMLElement>("[data-os-bar]");
       if (osBar) osBar.hidden = strategy !== "oversald";
       if (strategy) root.dataset.strategy = strategy;
       else delete root.dataset.strategy;
+      // Efter att strategin satts: målet räknas från den valda strategins nivåer.
+      renderGoals();
       // Med strategin vald sorteras tabellen på rang (flest kriterier först) som standard. Cellerna har −rang,
       // så fallande ordning ger rang 1 först.
       const rankKey = strategy === "bbrekyl" ? "bb-rank" : strategy === "vcp" ? "vc-rank" : strategy === "oversald" ? "os-confirm" : "pb-rank";
