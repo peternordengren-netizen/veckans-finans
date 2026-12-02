@@ -816,6 +816,16 @@ högst 60 dagar, och når en dag både stoppet och målet räknas stoppet. Dessu
 och 60 handelsdagar från signaldagens stängning. Dagens bevakningslista används, så bolag som avnoterats saknas
 (överlevnadsbias), och RS jämförs bara mot listan. Utan courtage, spread och glidning.
 
+#### Mitt mål (`src/lib/swing.ts` goalInfo)
+
+En inställning "Mitt mål … %" i Swing (syns när en strategi är vald, standard 2 %, sparas i webbläsaren). Kolumnen
+"Mitt mål" visar för varje kandidat i den valda strategin, räknat från strategins referens och stopp:
+- kursnivån för målet (referensen × (1 + mål %)) och om den ligger före eller efter närmaste motstånd (motståndets
+  nedre kant, eller övre när kursen ligger inne i zonen, som i rangen);
+- målet mot avståndet till stoppet, t.ex. "2 % mål mot 5,8 % stopp = 0,34";
+- stoppet som skulle ge 1:1 (referensen × (1 − mål %)) och om det ligger under närmaste stöd (stödets nedre kant).
+Räknas i webbläsaren när inställningen ändras; sorteras på förhållandet. Information, påverkar inte rangen.
+
 #### Bekräftelsen "Stigande stängningar med ökande volym" (`scripts/rising.py`)
 
 Uppfylld när minst 2 av de 3 senaste stängningarna (justerade) är högre än dagen före, och omsättningen var och en av de

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import {
   decidedShareText, isPullbackLabel, labelClass, labelCounts, levelText, netText, priceText, reportText, riskText, shareText,
   altStopText, bbLevelText, ciShareText, evalName, evalTraits, ppText, successCount, rsiWarnText, sectorOutcomeText, weeklyOutcomeText, rotationChangeText, breakoutLines, criteriaLines, depthsText, momentumText, todayVolumeText, volumeRuleLines, missingText, resistanceRText, todayInvalid, todayLines, todayOrder, TODAY_STATUS,
-  aLevelLines, backShareText, peakTexts, peakTitle, risingLine,
+  aLevelLines, backShareText, peakTexts, peakTitle, risingLine, goalInfo, goalLines, GOAL_DEFAULT_PCT,
   bollingerSourceText, chipText, pctBText, rankText, rankTitle, rText, signalText, srDistText, srInsideText, srLevelText, upperRText, vsBaseText,
 } from "../src/lib/swing.ts";
 
@@ -292,4 +292,30 @@ test("A-lägets krav som text", () => {
 test("stigande stängningar med ökande volym som rad", () => {
   assert.deepEqual(risingLine({ ok: true, up_days: 2 }), { ok: true, text: "Stigande stängningar med ökande volym (2 av 3 dagar upp; information, ingår inte i rangen)" });
   assert.equal(risingLine(null), null);
+});
+
+test("mitt mål: nivå, motstånd, förhållande och 1:1-stopp", () => {
+  const g = { ref: 100, stop: 94.2, resistance: { low: 101.5, high: 103, inside: false }, support: { low: 97, high: 98.5 } };
+  const i = goalInfo(g, GOAL_DEFAULT_PCT)!;
+  assert.equal(i.target, 102);
+  assert.equal(i.vsResistance, "after");  // 102 över motståndets nedre kant 101,5
+  assert.ok(Math.abs(i.stopPct - 5.8) < 1e-9 && Math.abs(i.ratio! - 2 / 5.8) < 1e-9);
+  assert.equal(i.stop1to1, 98);
+  assert.equal(i.stop1to1BelowSupport, false);  // 98 över stödets nedre kant 97
+  const lines = goalLines(i, 2, g.support);
+  assert.equal(lines[2], "2 % mål mot 5,8 % stopp = 0,34");
+  assert.match(lines[0], /^Mål 2 %: /);
+  assert.match(lines[1], /^efter närmaste motstånd/);
+  assert.match(lines[3], /inte under närmaste stöd/);
+  // Inne i motståndszonen räknas den övre kanten; 1:1-stoppet under stödet med större mål.
+  const j = goalInfo({ ...g, resistance: { low: 99, high: 103, inside: true } }, 2.5)!;
+  assert.equal(j.vsResistance, "before");  // 102,5 under zonens övre kant 103
+  assert.equal(goalInfo(g, 4)!.stop1to1BelowSupport, true);  // 96 under stödets nedre kant 97
+  // Utan motstånd och stöd; ogiltigt stopp.
+  const k = goalInfo({ ref: 100, stop: 95, resistance: null, support: null }, 2)!;
+  assert.equal(k.vsResistance, null);
+  assert.equal(k.stop1to1BelowSupport, null);
+  assert.match(goalLines(k, 2, null)[1], /inget motstånd/);
+  assert.equal(goalInfo({ ref: 100, stop: 0, resistance: null, support: null }, 2), null);
+  assert.equal(goalInfo({ ref: 100, stop: 95, resistance: null, support: null }, 0), null);
 });

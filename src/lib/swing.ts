@@ -495,3 +495,67 @@ export function rotationChangeText(v: number | null | undefined, unit: "pe" | "b
   const f = new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
   return `${f.format(v)} ${unit === "pe" ? "pe" : unit === "bp" ? "rp" : "%"}`;
 }
+
+
+/** Mitt mål i Swing (inställningen "mål i %", standard GOAL_DEFAULT_PCT): information, påverkar inte rangen. */
+export const GOAL_DEFAULT_PCT = 2;
+
+/** En kandidats nivåer för målet: strategins referens och stopp, och närmaste motstånd och stöd (scripts/levels.py). */
+export interface GoalInput {
+  ref: number;
+  stop: number;
+  resistance: { low: number; high: number; inside?: boolean } | null;
+  support: { low: number; high: number } | null;
+}
+
+export interface GoalInfo {
+  /** Kursnivån för målet: referensen × (1 + mål %). */
+  target: number;
+  /** "before" = målet nås före (under eller vid) närmaste motstånd, "after" = efter, null = inget motstånd. */
+  vsResistance: "before" | "after" | null;
+  resistanceEdge: number | null;
+  /** Avståndet till stoppet i procent av referensen. */
+  stopPct: number;
+  /** Målet i procent genom avståndet till stoppet (1 = 1:1). */
+  ratio: number | null;
+  /** Stoppet som skulle ge 1:1: referensen × (1 − mål %). */
+  stop1to1: number;
+  /** true = 1:1-stoppet ligger under närmaste stöd (under stödets nedre kant), false = inte, null = inget stöd. */
+  stop1to1BelowSupport: boolean | null;
+}
+
+/** Målet för en kandidat. Motståndets kant som i rangen (scripts/levels.py resistance_edge): övre kanten när kursen
+ *  ligger inne i zonen, annars nedre. */
+export function goalInfo(g: GoalInput, goalPct: number): GoalInfo | null {
+  if (!(g.ref > 0) || !(g.stop > 0) || !(goalPct > 0)) return null;
+  const target = g.ref * (1 + goalPct / 100);
+  const edge = g.resistance ? (g.resistance.inside ? g.resistance.high : g.resistance.low) : null;
+  const stopPct = ((g.ref - g.stop) / g.ref) * 100;
+  const stop1to1 = g.ref * (1 - goalPct / 100);
+  return {
+    target,
+    vsResistance: edge === null ? null : target <= edge ? "before" : "after",
+    resistanceEdge: edge,
+    stopPct,
+    ratio: stopPct > 0 ? goalPct / stopPct : null,
+    stop1to1,
+    stop1to1BelowSupport: g.support ? stop1to1 < g.support.low : null,
+  };
+}
+
+/** Cellens rader för målet: "Mål 2 %: 105,30", motståndet, "2 % mål mot 5,8 % stopp = 0,34" och 1:1-stoppet. */
+export function goalLines(info: GoalInfo, goalPct: number, support: { low: number; high: number } | null): string[] {
+  const pct = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 1 });
+  const ratio = new Intl.NumberFormat("sv-SE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const zone = (z: { low: number; high: number }) =>
+    z.low === z.high ? priceText(z.low) : `${priceText(z.low)}–${priceText(z.high)}`;
+  return [
+    `Mål ${pct.format(goalPct)} %: ${priceText(info.target)}`,
+    info.vsResistance === null ? "inget motstånd inom 120 dagar"
+      : `${info.vsResistance === "before" ? "före" : "efter"} närmaste motstånd (${priceText(info.resistanceEdge)})`,
+    info.ratio === null ? "stoppet ligger inte under referensen"
+      : `${pct.format(goalPct)} % mål mot ${pct.format(info.stopPct)} % stopp = ${ratio.format(info.ratio)}`,
+    `Stopp för 1:1: ${priceText(info.stop1to1)}, ${info.stop1to1BelowSupport === null ? "inget stöd inom 120 dagar"
+      : `${info.stop1to1BelowSupport ? "under" : "inte under"} närmaste stöd (${zone(support!)})`}`,
+  ];
+}

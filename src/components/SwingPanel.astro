@@ -14,7 +14,7 @@ import {
   MIN_CASES, altStopText, decidedShareText, labelClass, labelCounts, levelText, missingText, netText, priceText,
   reportText, resistanceRText, riskText, shareText, bollingerSourceText, chipText, pctBText, signalText,
   TODAY_STATUS, todayInvalid, todayLines, todayOrder, bbLevelText, breakoutLines, todayVolumeText, volumeRuleLines,
-  momentumText, depthsText, criteriaLines, ciShareText, aLevelLines, risingLine, eventMoveText, eventOutcomeText, peakTexts, peakTitle, rsiWarnText, sectorOutcomeText, rText, rankText, rankTitle, srDistText, srInsideText, srKindText, srLevelText, upperRText, vsBaseText,
+  momentumText, depthsText, criteriaLines, ciShareText, aLevelLines, risingLine, GOAL_DEFAULT_PCT, eventMoveText, eventOutcomeText, peakTexts, peakTitle, rsiWarnText, sectorOutcomeText, rText, rankText, rankTitle, srDistText, srInsideText, srKindText, srLevelText, upperRText, vsBaseText,
 } from "../lib/swing";
 
 interface Props {
@@ -83,6 +83,7 @@ const columns = [
   { key: "os-fall", label: "Fallet", type: "num", os: true, title: "RSI(2) och RSI(14), fallet från toppen och första översålda dagen. Sorteras på fallet från toppen i procent" },
   { key: "os-stop", label: "Stopp", type: "num", os: true, title: "Fallets lägsta low och avståndet dit från triggern (gårdagens high, 1 R) i procent och ATR. Sorteras på avståndet i procent" },
   { key: "os-target", label: "Mål", type: "num", os: true, title: "20 dagars MA, 2R och närmaste motstånd i R från triggern. Sorteras på 2R-nivåns avstånd i R till motståndet" },
+  { key: "goal", label: "Mitt mål", type: "num", goal: true, title: "Kursnivån för ditt mål i % (inställningen ovanför tabellen) från strategins referens, före eller efter närmaste motstånd, målet mot avståndet till stoppet, och stoppet som skulle ge 1:1 mot närmaste stöd. Sorteras på förhållandet mål/stopp. Information, påverkar inte rangen" },
 ] as const;
 const bbCheck = swing.bollingerCheck;
 const bbLabels = swing.strategies.bbrekyl?.labels ?? [];
@@ -560,6 +561,10 @@ const ppFmt = (v: number | null) =>
         </optgroup>
       </select>
     </label>
+    <label class="goal-setting" data-goal-setting hidden>
+      Mitt mål
+      <input type="number" data-goal-pct min="0.1" max="100" step="0.1" value={GOAL_DEFAULT_PCT} inputmode="decimal" /> %
+    </label>
     <span class="shown" data-shown aria-live="polite">Visar alla {swing.rows.length} bolag</span>
     <span class="bb-note">
       Bollinger och status i dag: {bbCheck ? `senaste kontrollen ${bollingerSourceText(bbCheck.checked_at)}. ${bbCheck.delay_note}` : "gårdagens stängning, ingen kontroll i dag än (09:20 och 13:20). Kurserna är fördröjda ca 15 minuter."}
@@ -779,7 +784,7 @@ const ppFmt = (v: number | null) =>
           <tr>
             {
               columns.map((c) => (
-                <th scope="col" class:list={[`col-${c.key}`, "pb" in c && "col-pb", "bb" in c && "col-bb", "vc" in c && "col-vc", "os" in c && "col-os", "nopb" in c && "col-nopb"]} data-key={c.key} data-type={c.type} aria-sort="none">
+                <th scope="col" class:list={[`col-${c.key}`, "pb" in c && "col-pb", "bb" in c && "col-bb", "vc" in c && "col-vc", "os" in c && "col-os", "goal" in c && "col-goal", "nopb" in c && "col-nopb"]} data-key={c.key} data-type={c.type} aria-sort="none">
                   <button type="button" title={"title" in c ? c.title : undefined}>{c.label}</button>
                 </th>
               ))
@@ -1240,6 +1245,21 @@ const ppFmt = (v: number | null) =>
                       </td>
                     </>
                   );
+                })()}
+                {(() => {
+                  // Mitt mål: strategins referens och stopp per strategi, närmaste motstånd och stöd; räknas i skriptet.
+                  const lvOf: Record<string, { ref: number; stop: number } | null | undefined> = {
+                    pullback: r.labels.some((l) => pbLabels.includes(l)) ? r.pullback?.levels : null,
+                    bbrekyl: r.labels.some((l) => bbLabels.includes(l)) ? r.bbrekyl?.levels : null,
+                    vcp: r.labels.some((l) => vcLabels.includes(l)) ? r.vcp?.levels : null,
+                    oversald: r.labels.some((l) => osLabels.includes(l)) ? r.oversald?.levels : null,
+                  };
+                  const per = Object.fromEntries(Object.entries(lvOf).filter(([, x]) => x).map(([k, x]) => [k, { ref: x!.ref, stop: x!.stop }]));
+                  const res = r.sr?.resistance ? { low: r.sr.resistance.low, high: r.sr.resistance.high, inside: r.sr.resistance.inside } : null;
+                  const sup = r.sr?.support ? { low: r.sr.support.low, high: r.sr.support.high } : null;
+                  return Object.keys(per).length > 0 ? (
+                    <td class="num col-goal" data-goal={JSON.stringify({ per, res, sup })} data-v="">–</td>
+                  ) : <td class="num col-goal" data-v="">–</td>;
                 })()}
               </tr>
             ))
@@ -1726,6 +1746,7 @@ const ppFmt = (v: number | null) =>
 
 <script>
   import { setupFullWidth, setupSortable, setupStickyHeader } from "../lib/tableClient";
+  import { goalInfo, goalLines } from "../lib/swing";
 
   for (const root of document.querySelectorAll<HTMLElement>("[data-swing]")) {
     const rows = Array.from(root.querySelectorAll<HTMLTableRowElement>("tbody tr[data-labels]"));
@@ -1755,6 +1776,8 @@ const ppFmt = (v: number | null) =>
         if (!r.hidden) n++;
       }
       if (aBar) aBar.hidden = strategy !== "pullback";
+      if (goalSetting) goalSetting.hidden = !strategy;
+      renderGoals();
       const osBar = root.querySelector<HTMLElement>("[data-os-bar]");
       if (osBar) osBar.hidden = strategy !== "oversald";
       if (strategy) root.dataset.strategy = strategy;
@@ -1777,6 +1800,44 @@ const ppFmt = (v: number | null) =>
       // Kolumnerna ändrades: den fasta rubrikraden räknar om sina bredder vid resize.
       window.dispatchEvent(new Event("resize"));
     };
+    // Mitt mål (src/lib/swing.ts goalInfo): räknas för den valda strategin; inställningen sparas i webbläsaren.
+    const goalInput = root.querySelector<HTMLInputElement>("[data-goal-pct]");
+    const goalSetting = root.querySelector<HTMLElement>("[data-goal-setting]");
+    try {
+      const saved = localStorage.getItem("swing-goal-pct");
+      if (goalInput && saved && Number(saved) > 0) goalInput.value = saved;
+    } catch {
+      // Ingen lagring (t.ex. privat fönster): standardvärdet gäller.
+    }
+    const renderGoals = () => {
+      const pct = Number((goalInput?.value ?? "").replace(",", "."));
+      const strategy = root.dataset.strategy ?? "";
+      for (const td of root.querySelectorAll<HTMLElement>("td[data-goal]")) {
+        const g = JSON.parse(td.dataset.goal ?? "{}");
+        const lv = g.per?.[strategy];
+        const info = lv ? goalInfo({ ref: lv.ref, stop: lv.stop, resistance: g.res, support: g.sup }, pct) : null;
+        td.dataset.v = info && info.ratio !== null ? String(info.ratio) : "";
+        td.replaceChildren();
+        if (!info) {
+          td.textContent = "–";
+          continue;
+        }
+        goalLines(info, pct, g.sup).forEach((text, n) => {
+          const span = document.createElement("span");
+          span.className = n === 0 ? "line" : "sub";
+          span.textContent = text;
+          td.append(span);
+        });
+      }
+    };
+    goalInput?.addEventListener("input", () => {
+      try {
+        localStorage.setItem("swing-goal-pct", goalInput.value);
+      } catch {
+        // Ingen lagring: inställningen gäller bara den här sidvisningen.
+      }
+      renderGoals();
+    });
     select.addEventListener("change", applyFilter);
     aToggle?.addEventListener("click", () => {
       othersOpen = !othersOpen;
@@ -2003,6 +2064,17 @@ const ppFmt = (v: number | null) =>
   }
   .swing[data-strategy="vcp"] .col-vc {
     display: table-cell;
+  }
+  /* Mitt mål: visas med en strategi vald (information, påverkar inte rangen). */
+  .col-goal {
+    display: none;
+  }
+  .swing[data-strategy] .col-goal {
+    display: table-cell;
+  }
+  .goal-setting input {
+    width: 4.5em;
+    font: inherit;
   }
   /* Strategikolumnerna för Översåld med bekräftelse. */
   .col-os {
