@@ -38,10 +38,12 @@ const h = swing.history;
 const pt = t.pullback;
 const pbHist = h?.pullback ?? null;
 // Strategier i rullistan, med antal bolag som matchar någon av strategins etiketter.
+// Översåld med bekräftelse: bolag med negativ nyhet enligt Claudes nyhetskontroll är uteslutna ur strategin.
+const osExcluded = (r: (typeof swing.rows)[number]) => r.oversald?.news?.judgement?.class === "negativ nyhet";
 const strategies = Object.entries(swing.strategies).map(([key, s]) => ({
   key,
   ...s,
-  count: swing.rows.filter((r) => r.labels.some((l) => s.labels.includes(l))).length,
+  count: swing.rows.filter((r) => r.labels.some((l) => s.labels.includes(l)) && !(key === "oversald" && osExcluded(r))).length,
 }));
 const pbLabels = swing.strategies.pullback?.labels ?? [];
 
@@ -176,13 +178,14 @@ const ppFmt = (v: number | null) =>
       <li>
         <strong>Strategin Översåld med bekräftelse</strong> (välj den i rullistan): steg 1, "Översåld, väntar på
         bekräftelse", när RSI(2) varit under 10 eller RSI(14) under 30 någon av de 5 senaste dagarna och stängningen
-        ligger över 200 dagars MA. Steg 2, "Översåld, bekräftad", vid minst två av fem bekräftelser (✓/✗; ? = kunde inte
-        prövas): stängning över föregående dags high eller hammer/bullish engulfing; kursen inom 1 ATR från en stödzon,
-        50 MA eller 200 MA; en dag med minst 2× omsättning i fallet följd av lägre; positiv divergens i RSI(14) senaste
-        20 dagarna; inget eget negativt pressmeddelande sedan fallet började (regelbaserat: rapport under förväntan,
-        negativ händelse i sektorn eller rubriker som vinstvarning och sänkt prognos). Status i dag (09:20 och 13:20):
-        "Bekräftad under dagen" när kursen passerat gårdagens high. Stopp under fallets lägsta low; mål vid 20 dagars
-        MA, 2R och närmaste motstånd. Beskriver ett läge, inga uppmaningar.
+        ligger över 200 dagars MA. Steg 2, "Översåld, bekräftad": vändning som krav (stängning över föregående dags
+        high, eller hammer/bullish engulfing, efter den översålda dagen) och minst en av: kursen nuddade en stödzon,
+        50 MA eller 200 MA och stängde över den; omsättningen efter fallets botten under 20-dagarssnittet; positiv
+        divergens i RSI(14) senaste 20 dagarna. Claude (Sonnet) läser bolagets egna pressmeddelanden sedan fallet
+        började; ett negativt pressmeddelande utesluter bolaget (tolkning). Status i dag (09:20 och 13:20):
+        "Bekräftad under dagen" när kursen passerat gårdagens high och en övrig bekräftelse redan finns, annars
+        "Vändning under dagen". Stopp under fallets lägsta low; mål vid 20 dagars MA, 2R och närmaste motstånd.
+        Beskriver ett läge, inga uppmaningar.
       </li>
       <li>
         <strong>⚠ 52v-högsta och rekordnivå</strong> (vid kandidaterna och i Händelser i sektorn): stängningen mot den
@@ -754,6 +757,20 @@ const ppFmt = (v: number | null) =>
     </span>
   </p>
 
+  <p class="a-bar" data-os-bar hidden>
+    Bekräftad = vändning (krav) och minst en av stöd, lägre omsättning efter botten och divergens. Claude gör
+    nyhetskontrollen för bolag med egna pressmeddelanden sedan fallet började; ett negativt pressmeddelande utesluter
+    bolaget.
+    {(() => {
+      const ex = swing.rows.filter((r) => r.labels.some((l) => osLabels.includes(l)) && osExcluded(r));
+      return ex.length > 0 ? (
+        <span class="a-crit">
+          {" "}Uteslutna: {ex.map((r) => `${r.name} (${r.oversald!.news!.judgement!.reason})`).join("; ")}
+        </span>
+      ) : <span class="a-crit"> Inga uteslutna i dag.</span>;
+    })()}
+  </p>
+
   <div class="table-outer" data-table-outer>
     <div class="table-wrap" data-table-wrap>
       <table>
@@ -777,6 +794,7 @@ const ppFmt = (v: number | null) =>
                 data-bb-invalid={r.labels.some((l) => bbLabels.includes(l)) && todayInvalid(r.bbrekyl?.today?.status) ? "1" : undefined}
                 data-vc-invalid={r.labels.some((l) => vcLabels.includes(l)) && todayInvalid(r.vcp?.today?.status) ? "1" : undefined}
                 data-os-invalid={r.labels.some((l) => osLabels.includes(l)) && todayInvalid(r.oversald?.today?.status) ? "1" : undefined}
+                data-os-excluded={osExcluded(r) ? "1" : undefined}
                 data-event={evRole.get(r.ticker)}
                 data-pb-a={isPbCand(r) && r.pullback?.a_level?.ok ? "1" : undefined}
                 data-insider={insRole.has(r.ticker) ? "1" : undefined}
@@ -1113,21 +1131,33 @@ const ppFmt = (v: number | null) =>
                   const lv = os?.levels ?? null;
                   const td = os?.today ?? null;
                   const tl = td ? todayLines(td) : null;
-                  const conf = os ? Object.entries(os.confirmations) : [];
+                  const conf = os ? Object.entries(os.confirmations).filter(([k]) => k in swing.oversaldConfirmations) : [];
                   const n = conf.filter(([, ok]) => ok === true).length;
+                  const nj = os?.news?.judgement ?? null;
                   const fallPct = st ? (st.low / st.top - 1) * 100 : null;
                   return (
                     <>
                       <td class:list={["num col-os rank", os?.confirmed && "top"]} data-v={v(os ? n : null)}>
                         {os ? (
                           <>
-                            <span class="line">{os.confirmed ? "Bekräftad" : "Väntar på bekräftelse"}</span>
-                            <span class="sub">{n} av {conf.length} bekräftelser</span>
+                            <span class="line">{os.confirmed ? (nj ? "Bekräftad" : "Bekräftad, nyhetskontrollen saknas än") : "Väntar på bekräftelse"}</span>
+                            <span class="sub">vändning {os.confirmations.vandning ? "✓" : "✗"} och {n - (os.confirmations.vandning ? 1 : 0)} av {conf.length - 1} övriga</span>
                             {conf.map(([k, ok]) => (
                               <span class:list={["sub rule", ok === true ? "rule-ok" : "rule-no"]}>
                                 <span aria-label={ok === true ? "uppfyllt" : ok === null ? "kunde inte prövas" : "ej uppfyllt"}>{ok === true ? "✓" : ok === null ? "?" : "✗"}</span> {swing.oversaldConfirmations[k] ?? k}
                               </span>
                             ))}
+                            <span
+                              class:list={["sub rule", nj?.class === "ingen negativ nyhet" ? "rule-ok" : "rule-no"]}
+                              title={os.news?.news.length ? os.news.news.map((x) => `${x.published.slice(0, 10)} ${x.title}`).join("\n") : undefined}
+                            >
+                              <span aria-label="nyhetskontroll">{nj ? (nj.class === "ingen negativ nyhet" ? "✓" : "✗") : "?"}</span>{" "}
+                              {nj
+                                ? nj.class === "ingen negativ nyhet"
+                                  ? `Ingen negativ nyhet${nj.source === "claude" ? ` (${nj.label}: ${nj.reason})` : " (inga egna pressmeddelanden)"}`
+                                  : `Utesluten: negativ nyhet (${nj.label}: ${nj.reason})`
+                                : "Nyhetskontrollen (Claude) saknas än"}
+                            </span>
                           </>
                         ) : "–"}
                       </td>
@@ -1196,7 +1226,8 @@ const ppFmt = (v: number | null) =>
         <h3 id="swing-oversald">Översåld med bekräftelse: bättre än index efter 3 och 5 dagar?</h3>
         <p class="note">
           {shortDate(osHist.period.start)} {osHist.period.start.slice(0, 4)} – {shortDate(osHist.period.end)}{" "}
-          {osHist.period.end.slice(0, 4)}: {osHist.periods.toLocaleString("sv-SE")} översålda perioder. Andelen som gick bättre
+          {osHist.period.end.slice(0, 4)}: {osHist.periods.toLocaleString("sv-SE")} översålda perioder{osHist.confirmed != null
+            ? `, varav ${osHist.confirmed.toLocaleString("sv-SE")} (${pctB(osHist.confirmed / osHist.periods)}) blev bekräftade` : ""}. Andelen som gick bättre
           än OMX Stockholm PI, med 95 % konfidensintervall, och snittet i procentenheter, från den första dagen respektive
           bekräftelse var uppfylld. {osHist.note} Historiken säger inget om hur det går nästa gång.
         </p>
@@ -1211,7 +1242,7 @@ const ppFmt = (v: number | null) =>
             </thead>
             <tbody>
               {Object.entries(osHist.groups).map(([g, s]) => (
-                <tr class:list={{ base: g === "utan_bekraftelse" }}>
+                <tr class:list={{ base: g === "alla" }}>
                   <th scope="row">{osHist.texts[g] ?? g}</th>
                   <td class="num">{s.cases.toLocaleString("sv-SE")}</td>
                   {osHist.horizons.map((k) => {
@@ -1686,12 +1717,15 @@ const ppFmt = (v: number | null) =>
         r.hidden = want === "" ? false : want === "*" ? labels.length === 0
           : want === "handelser" ? !r.dataset.event
             : want === "insyn-salj" ? !r.dataset.insider
-            : strategy ? !labels.some((l) => strategyLabels.includes(l)) : !labels.includes(want);
+            : strategy ? !labels.some((l) => strategyLabels.includes(l)) || (strategy === "oversald" && r.dataset.osExcluded === "1")
+              : !labels.includes(want);
         // Pullback i trend med minst ett A-läge: övriga kandidater döljs tills de fälls ut.
         if (!r.hidden && strategy === "pullback" && hasA && !othersOpen && r.dataset.pbA !== "1") r.hidden = true;
         if (!r.hidden) n++;
       }
       if (aBar) aBar.hidden = strategy !== "pullback";
+      const osBar = root.querySelector<HTMLElement>("[data-os-bar]");
+      if (osBar) osBar.hidden = strategy !== "oversald";
       if (strategy) root.dataset.strategy = strategy;
       else delete root.dataset.strategy;
       // Med strategin vald sorteras tabellen på rang (flest kriterier först) som standard. Cellerna har −rang,

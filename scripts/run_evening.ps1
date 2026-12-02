@@ -58,6 +58,9 @@ if ($code -eq 0) {
         ForEach-Object { Log "  $_" }
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "run_insider.ps1") |
         ForEach-Object { Log "  $_" }
+    # Översåld med bekräftelse: Claudes nyhetskontroll (run_oversald_news.ps1); inget körs utan pressmeddelanden.
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "run_oversald_news.ps1") |
+        ForEach-Object { Log "  $_" }
 }
 if ($Build -and ($code -eq 0 -or $code -eq 2)) {
     $BuildLog = Join-Path $LogDir "$Today-build.log"

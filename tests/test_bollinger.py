@@ -150,7 +150,7 @@ def test_status_i_dag_i_prioritetsordning():
     assert bm == "below_ma50"
     assert set(bollinger.TODAY_STATUS) == {"waiting", "triggered", "late", "below_stop", "below_ma50",
                                             "pivot_broken", "pivot_broken_low_vol", "pivot_broken_no_vol", "base_broken",
-                                            "os_waiting", "confirmed_intraday"}
+                                            "os_waiting", "reversal_intraday", "confirmed_intraday"}
     for text in bollinger.TODAY_STATUS.values():  # beskrivande, inga uppmaningar
         assert not any(w in text.lower() for w in ("köp", "sälj", "kursmål"))
 

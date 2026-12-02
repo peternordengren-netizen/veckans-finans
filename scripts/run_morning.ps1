@@ -20,6 +20,8 @@
 #   3d. Händelser i sektorn (run_events.ps1, Claude): bedömningen om kvällen inte hann, högst två försök
 #   3e. Insynsförsäljning utan dålig nyhet (run_insider.ps1, Claude): bedömningen av fall som behöver den (nya fall
 #      ur morgonens FI-hämtning, eller om kvällen inte hann), högst två försök
+#   3f. Översåld med bekräftelse (run_oversald_news.ps1, Claude): nyhetskontrollen för kandidater med egna
+#      pressmeddelanden, högst två försök
 #   4. npm run build                    om något steg kördes
 # - Saknas förra handelsdagens kurser eller nätverket skrivs morgonrapporten ändå, men med "retry"
 #   (morning.py exit 2), felet loggas och nästa utlösare gör om den. Samma för förra dagens
@@ -115,6 +117,16 @@ function SwingNote {
     return ($LASTEXITCODE -eq 10)
 }
 # 3d. Händelser i sektorn: Claudes bedömning om kvällen inte hann (inget körs utan händelser som saknar bedömning).
+function OversaldNews {
+    if ((Attempts "Startar nyhetskontroll (Översåld)") -ge $MaxAttempts) { return $false }
+    & cmd.exe /c ".venv\Scripts\python.exe scripts\oversald_news.py --behover-bedomning > nul 2>&1"
+    if ($LASTEXITCODE -ne 0) { return $false }
+    Log "Startar nyhetskontroll (Översåld)" | Out-Null
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "run_oversald_news.ps1") |
+        ForEach-Object { Log "  $_" } | Out-Null
+    return ($LASTEXITCODE -eq 10)
+}
+
 function InsiderNote {
     if ((Attempts "Startar insynsbedömning") -ge $MaxAttempts) { return $false }
     & cmd.exe /c ".venv\Scripts\python.exe scripts\insider_sell.py --behover-bedomning > nul 2>&1"
@@ -153,6 +165,7 @@ if (-not $needReport -and (Test-Path $Report) -and (Test-Path $Consensus) -and -
     if (SwingNote) { $hbAdded = $true }
     if (EventsNote) { $hbAdded = $true }
     if (InsiderNote) { $hbAdded = $true }
+    if (OversaldNews) { $hbAdded = $true }
     if ($hbAdded) { Build }
     Write-Output "Dagens morgonkörning är klar (eller har gjort sina försök) - inget att göra$(if ($hbAdded) { ' utöver Handelsbanken' })."
     exit 0
@@ -223,6 +236,8 @@ if (SwingNote) { $ran = $true }
 if (EventsNote) { $ran = $true }
 # 3e. Insynsbedömningen (efter morning.py, som uppdaterar fallen med morgonens FI-hämtning).
 if (InsiderNote) { $ran = $true }
+# 3f. Nyhetskontrollen i Översåld med bekräftelse (efter morning.py, som skriver swingfilen och fallen).
+if (OversaldNews) { $ran = $true }
 
 # 4. Bygget.
 if ($ran) { Build }

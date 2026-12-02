@@ -824,27 +824,30 @@ Beskriver ett läge, inga uppmaningar.
 1. **Steg 1, "Översåld, väntar på bekräftelse":** RSI(2) under 10 eller RSI(14) under 30 någon av de 5 senaste
    handelsdagarna, och stängningen över 200 dagars MA. Fallet räknas från den högsta toppen (high) de 20 dagarna
    fram till den första översålda dagen.
-2. **Steg 2, "Översåld, bekräftad":** minst två av fem bekräftelser, visade med ✓/✗ (? = kunde inte prövas):
-   stängning över föregående dags high eller hammer/bullish engulfing; kursen inom 1 ATR från en stödzon, 50 MA eller
-   200 MA; en dag med minst 2× omsättning i fallet följd av lägre omsättning varje dag efter; positiv divergens i
-   RSI(14) senaste 20 dagarna (lägre stängning de 5 senaste dagarna än dagarna 6–20 bakåt, med högre RSI); inget eget
-   negativt pressmeddelande sedan fallet började. Nyhetskontrollen är regelbaserad och grov: rapport under förväntan
-   (rapportutfallen), negativ händelse i sektorn för bolaget, eller en rubrik bland bolagets egna pressmeddelanden med
-   ord som vinstvarning, sänkt prognos, nedskrivning eller förlorad order (`oversald.NEGATIVE_WORDS`).
-3. **Status i dag** vid Bollingerkontrollerna 09:20 och 13:20 (`oversald` i kontrollfilen): "Bekräftad under dagen"
-   när kursen passerat gårdagens high, "Under gårdagens high" annars, och "Ogiltig: under stopp" under fallets
-   lägsta low. Ändringarna står i notisen som för de andra strategierna.
-4. **Nivåer:** trigger och referens = gårdagens high, stopp = fallets lägsta low (R = referens − stopp); mål vid 20
+2. **Steg 2, "Översåld, bekräftad"** (skärpt 2026-12-02): vändning är krav, alltså en stängning över föregående dags
+   high, eller en hammer/bullish engulfing, någon dag efter den översålda dagen. Därutöver minst en av:
+   - kursen nuddade en stödzon (tidigare vändpunkter fram till toppen), 50 MA eller 200 MA och stängde över den;
+   - omsättningen efter fallets botten (lägsta low) under 20-dagarssnittet fram till botten;
+   - positiv divergens i RSI(14) senaste 20 dagarna (lägre stängning de 5 senaste dagarna än dagarna 6–20 bakåt, med
+     högre RSI).
+   Visas med ✓/✗.
+3. **Nyhetskontrollen** (`scripts/oversald_news.py`, `data/oversald/news.json`): bolagets egna pressmeddelanden sedan
+   fallet började (toppens dag). Utan pressmeddelanden behövs ingen bedömning. Annars bedömer Claude (Sonnet,
+   `/oversald-nyheter` via `run_oversald_news.ps1` från `run_evening.ps1` och `run_morning.ps1`, läget dontAsk,
+   skriver bara i `data/oversald/`) "ingen negativ nyhet" eller "negativ nyhet" med en menings motivering, märkt
+   "Claudes tolkning", med samma kontroll som i Insynsförsäljning. Kommer nya pressmeddelanden görs bedömningen om.
+   Ett negativt pressmeddelande utesluter bolaget: det räknas inte i rullistan, döljs i tabellen (listas som
+   uteslutet ovanför) och tas inte med i notisen.
+4. **Status i dag** vid Bollingerkontrollerna 09:20 och 13:20 (`oversald` i kontrollfilen): när kursen passerat
+   gårdagens high (en vändning) "Bekräftad under dagen" om minst en av de övriga bekräftelserna redan finns, annars
+   "Vändning under dagen, väntar på stöd, volym eller divergens"; "Under gårdagens high" annars, och "Ogiltig: under
+   stopp" under fallets lägsta low.
+5. **Nivåer:** trigger och referens = gårdagens high, stopp = fallets lägsta low (R = referens − stopp); mål vid 20
    dagars MA, 2R och närmaste motstånd (zoner och medelvärden, i R).
-5. **Historik** (`oversald` i `history.json`): de senaste tre åren, ett fall per översåld period och bolag. För varje
-   bekräftelse andelen som gick bättre än index efter 3 och 5 dagar från den första dagen bekräftelsen var uppfylld,
-   mot översålda perioder utan någon bekräftelse och alla perioder. Nyhetskontrollen saknas bakåt, så "bekräftad"
-   kräver där två av de fyra övriga.
-   Körningen 2026-12-01 (2023-11-21 – 2026-11-30): 5 242 översålda perioder, 49,9 % bättre än index efter 3 dagar och
-   49,8 % efter 5 (snitt +0,1 pe). Bekräftade (minst två av fyra) 49 % efter både 3 och 5 dagar; vändning 48 %;
-   stöd 50 %; volym 49–50 %; divergens 54 % och 51 % (360 perioder, ±5). Bara 13 perioder fick ingen bekräftelse
-   alls (17 % bättre än index efter 5 dagar, för få fall). Bekräftelserna skiljer alltså inte ut fallen på kursdata:
-   stöd och volym är uppfyllda i nästan alla perioder någon gång.
+6. **Historik** (`oversald` i `history.json`): de senaste tre åren, ett fall per översåld period och bolag: alla
+   perioder från första dagen, bekräftade från den första dagen som bekräftad, aldrig bekräftade, vändning ensam, och
+   vändning med var och en av de övriga. Andelen bättre än index efter 3 och 5 dagar. Claudes nyhetskontroll saknas
+   bakåt.
 
 #### Strategin "Insynsförsäljning utan dålig nyhet" (`scripts/insider_sell.py`, `data/insider/cases.json`)
 

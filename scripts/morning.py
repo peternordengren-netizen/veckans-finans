@@ -646,10 +646,11 @@ def write_swing(today: date, now: datetime, instruments: dict[str, Instrument], 
         tickers = [i.yahoo_ticker for i in swing.priced(instruments, today).values()]
         bars = fetch([*tickers, INDEX_TICKER], today - timedelta(days=swing.HISTORY_DAYS), today - timedelta(days=1))
         data = swing.build(today, now, instruments, bars, swing.latest_reports(today), peaks.load_records(),
-                           swing.upcoming_reports(today), swing.oversald_context(today, instruments))
+                           swing.upcoming_reports(today))
         out = swing.write(data, instruments)
         if out:
             print(swing.summary(data, out))
+            write_oversald_news(data, now, instruments)
             # Daglig utvärdering (scripts/swing_eval.py): gårdagens kandidater sparas och tidigare följs upp, med samma
             # hämtning; underlaget går bara till rådatarepot.
             import swing_eval
@@ -657,6 +658,21 @@ def write_swing(today: date, now: datetime, instruments: dict[str, Instrument], 
             print(swing_eval.morning_update(data, bars, instruments, now))
     except Exception as e:  # noqa: BLE001
         print(f"Swing kunde inte skrivas: {e}", file=sys.stderr)
+
+
+def write_oversald_news(swing_data: dict, now: datetime, instruments: dict[str, Instrument]) -> None:
+    """Nyhetskontrollen i Översåld med bekräftelse (scripts/oversald_news.py): pressmeddelandena sedan fallets början
+    för swingfilens kandidater; Claudes bedömning görs efteråt (run_oversald_news.ps1). Fel stoppar inte anroparen."""
+    import oversald_news
+
+    try:
+        data = oversald_news.update(swing_data, now, instruments)
+        out = oversald_news.write(data)
+        cur = oversald_news.for_swing(data, swing_data["date"])
+        need = sum(oversald_news.needs_judgement(c) for c in cur.values())
+        print(f"Översåld, nyhetskontroll: {len(cur)} bolag, {need} behöver Claudes bedömning -> {out}")
+    except Exception as e:  # noqa: BLE001
+        print(f"Nyhetskontrollen (Översåld) kunde inte skrivas: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def calendar_errors(calendar: dict | None) -> list[str]:

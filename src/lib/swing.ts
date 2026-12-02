@@ -269,6 +269,7 @@ export const TODAY_STATUS: Record<string, string> = {
   below_stop: "Ogiltig: under stopp",
   // Översåld med bekräftelse (scripts/bollinger.py oversald_day_status); sist så att övriga strategiers ordning består.
   os_waiting: "Under gårdagens high",
+  reversal_intraday: "Vändning under dagen, väntar på stöd, volym eller divergens",
   confirmed_intraday: "Bekräftad under dagen",
 };
 

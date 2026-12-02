@@ -121,8 +121,10 @@ TODAY_STATUS = {
     # Momentum-utbrott (VCP): under sista rekylens low innan pivoten brutits.
     "base_broken": "Basen bruten nedåt",
     "waiting": "Väntar på trigger",
-    # Översåld med bekräftelse (oversald_day_status): kursen över gårdagens high, eller inte än.
+    # Översåld med bekräftelse (oversald_day_status): kursen över gårdagens high (vändningen) med eller utan en övrig
+    # bekräftelse sedan tidigare, eller inte än.
     "confirmed_intraday": "Bekräftad under dagen",
+    "reversal_intraday": "Vändning under dagen, väntar på stöd, volym eller divergens",
     "os_waiting": "Under gårdagens high",
 }
 INVALID = {"below_stop", "below_ma50", "base_broken"}
@@ -176,11 +178,28 @@ STRATEGY_KEYS = ("pullback", "bbrekyl", "vcp", "oversald")
 
 
 def strategy_candidates(swing: dict | None, key: str) -> list[dict]:
-    """Bolagen med en etikett ur strategin key och nivåer i swingfilen."""
+    """Bolagen med en etikett ur strategin key och nivåer i swingfilen. Översåld med bekräftelse: utan bolag som
+    Claudes nyhetskontroll bedömt ha ett negativt pressmeddelande (scripts/oversald_news.py)."""
     if not swing:
         return []
     labels = set((swing.get("strategies") or {}).get(key, {}).get("labels", []))
-    return [c for c in swing["companies"] if labels & set(c["labels"]) and (c.get(key) or {}).get("levels")]
+    out = [c for c in swing["companies"] if labels & set(c["labels"]) and (c.get(key) or {}).get("levels")]
+    if key == "oversald" and out:
+        out = [c for c in out if c["ticker"] not in oversald_excluded(swing)]
+    return out
+
+
+def oversald_excluded(swing: dict) -> set[str]:
+    """Bolag som är uteslutna ur Översåld med bekräftelse (negativ nyhet enligt Claude) för swingfilen; fel här
+    stoppar aldrig kontrollen."""
+    try:
+        import oversald_news
+
+        cases = oversald_news.for_swing(oversald_news.load(), swing.get("date", ""))
+        return {t for t, c in cases.items() if oversald_news.excluded(c)}
+    except Exception as exc:  # noqa: BLE001
+        print(f"Nyhetskontrollen (Översåld) kunde inte läsas: {type(exc).__name__}", file=sys.stderr)
+        return set()
 
 
 def pullback_candidates(swing: dict | None) -> list[dict]:
@@ -246,14 +265,15 @@ def vcp_day_status(base: str, volume: dict | None, min_ratio: float, label: str 
     return "pivot_broken" if volume["ratio"] >= min_ratio else "pivot_broken_low_vol"
 
 
-def oversald_day_status(high: float, low: float, trigger: float, stop: float) -> str:
-    """Status i dag för Översåld med bekräftelse: under fallets lägsta low (stoppet), "Bekräftad under dagen" när
-    dagens high passerat gårdagens high (triggern), annars under gårdagens high. 50 MA gäller inte (översålda
-    aktier ligger ofta under)."""
+def oversald_day_status(high: float, low: float, trigger: float, stop: float, others_ok: bool = True) -> str:
+    """Status i dag för Översåld med bekräftelse: under fallets lägsta low (stoppet); när dagens high passerat
+    gårdagens high (triggern, en vändning) "Bekräftad under dagen" om minst en av de övriga bekräftelserna (stöd,
+    volym, divergens) redan är uppfylld i swingfilen, annars "Vändning under dagen"; annars under gårdagens high.
+    50 MA gäller inte (översålda aktier ligger ofta under)."""
     if low < stop:
         return "below_stop"
     if high > trigger:
-        return "confirmed_intraday"
+        return "confirmed_intraday" if others_ok else "reversal_intraday"
     return "os_waiting"
 
 
@@ -268,13 +288,20 @@ def today_row(bar, c: dict, now: datetime, prev: dict | None, key: str = "pullba
     # skiljer sig från triggernivån i femte decimalen räknas som på nivån).
     r = lambda x: round(x, 4)  # noqa: E731
     high, low, price, trigger = r(bar.high), r(bar.low), r(bar.close), r(high_y)
-    s = oversald_day_status(high, low, trigger, lv["stop"]) if key == "oversald" else \
-        day_status(high, low, price, trigger, lv["ref"], lv["stop"], ma50)
+    others = None
+    if key == "oversald":
+        import oversald
+
+        others = oversald.others_ok(c[key].get("confirmations") or {})
+        s = oversald_day_status(high, low, trigger, lv["stop"], others)
+    else:
+        s = day_status(high, low, price, trigger, lv["ref"], lv["stop"], ma50)
     seen = None
     if high > trigger:
         seen = (prev or {}).get("trigger_seen_at") or now.isoformat(timespec="seconds")
     return {"high": high, "low": low, "price": price, "trigger": trigger, "ref": lv["ref"],
-            "stop": lv["stop"], "ma50": ma50, "status": s, "trigger_seen_at": seen}
+            "stop": lv["stop"], "ma50": ma50, "status": s, "trigger_seen_at": seen,
+            **({"others_ok": others} if others is not None else {})}
 
 
 def status_changes(rows: list[dict], prev_rows: dict[str, dict] | None) -> list[dict]:
@@ -588,7 +615,8 @@ def validate(data: dict) -> list[str]:
         errors += momentum_errors(r.get("momentum"), r["name"])
         td = r.get("today")
         if td:
-            expected = oversald_day_status(td["high"], td["low"], td["trigger"], td["stop"]) if key == "oversald" \
+            expected = oversald_day_status(td["high"], td["low"], td["trigger"], td["stop"], td.get("others_ok", True)) \
+                if key == "oversald" \
                 else day_status(td["high"], td["low"], td["price"], td["trigger"], td["ref"], td["stop"], td["ma50"])
             if key == "vcp" and "breakout_volume" in sec:
                 expected = vcp_day_status(expected, td.get("volume"), sec["breakout_volume"], td.get("label"),

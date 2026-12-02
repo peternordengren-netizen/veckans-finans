@@ -267,6 +267,15 @@ export interface OversaldPart {
   labels: string[];
   bollinger?: PullbackBollinger;
   today?: PullbackToday;
+  /** Nyhetskontrollen (data/oversald/news.json, scripts/oversald_news.py); saknas när den inte gjorts än. */
+  news?: OversaldNews | null;
+}
+/** Nyhetskontrollen för ett bolag i Översåld med bekräftelse: pressmeddelandena sedan fallet började och bedömningen
+ *  (Claudes tolkning, eller regeln när inga pressmeddelanden finns); null innan bedömningen gjorts. */
+export interface OversaldNews {
+  id: string; top_day: string; news_since: string;
+  news: { published: string; title: string; url: string; source: string }[];
+  judgement: { class: "ingen negativ nyhet" | "negativ nyhet"; reason: string; label: string; source: "claude" | "regel" } | null;
 }
 /** Utvärderingens jämförelse för A-läget: andel lyckade och dåliga, och snittet mot index efter 5 dagar. */
 export interface PullbackAEval {
@@ -463,6 +472,8 @@ export interface SwingView {
      *  översålda utan bekräftelse (saknas i äldre filer). */
     oversald?: {
       period: { start: string; end: string }; horizons: number[]; periods: number;
+      /** Perioder som blev bekräftade (vändning och minst en övrig); saknas i äldre filer. */
+      confirmed?: number;
       groups: Record<string, { cases: number } & Record<string, { n: number; better: number | null; ci: number | null; mean: number | null }>>;
       texts: Record<string, string>; note: string;
     };
@@ -612,6 +623,8 @@ export function loadLatestSwing(): SwingView | null {
     const liveBb = new Map((bbs?.rows ?? []).map((r) => [r.ticker, r]));
     const liveVcp = new Map((vcs?.rows ?? []).map((r) => [r.ticker, r]));
     const liveOs = new Map((oss?.rows ?? []).map((r) => [r.ticker, r]));
+    // Nyhetskontrollen i Översåld med bekräftelse för den här swingfilen.
+    const osNews = IS_MOCK ? new Map<string, OversaldNews>() : loadOversaldNews(raw.date);
     const rows = raw.companies.map((c) => {
       // RSI och Stoch RSI med dagens kurs (samma för båda strategierna).
       const mom = (live.get(c.ticker) ?? liveBb.get(c.ticker) ?? liveVcp.get(c.ticker) ?? liveOs.get(c.ticker))?.momentum;
@@ -620,7 +633,7 @@ export function loadLatestSwing(): SwingView | null {
         pullback: merge(c.pullback, live.get(c.ticker)),
         bbrekyl: merge(c.bbrekyl, liveBb.get(c.ticker)),
         vcp: merge(c.vcp, liveVcp.get(c.ticker)),
-        ...(c.oversald ? { oversald: merge(c.oversald, liveOs.get(c.ticker)) } : {}),
+        ...(c.oversald ? { oversald: { ...merge(c.oversald, liveOs.get(c.ticker))!, news: osNews.get(c.ticker) ?? null } } : {}),
         ...(mom && check ? { momentum: { ...mom, checked_at: check.checked_at } } : {}),
       };
     });
@@ -679,6 +692,19 @@ export interface InsiderView {
   thresholds: { min_sek: number; move_pp: number; news_before_days: number; news_after_days: number; bid_weeks: number };
   under_offer: string[];
   cases: InsiderCase[];
+}
+
+/** Nyhetskontrollen i Översåld med bekräftelse (data/oversald/news.json) för en swingfil, per ticker. */
+export function loadOversaldNews(swingDate: string): Map<string, OversaldNews> {
+  const path = join(DATA, "oversald", "news.json");
+  if (!existsSync(path)) return new Map();
+  try {
+    const data = readJson<{ cases: (OversaldNews & { ticker: string; swing_date: string })[] }>(path);
+    return new Map(data.cases.filter((c) => c.swing_date === swingDate).map((c) => [c.ticker, c]));
+  } catch (err) {
+    console.warn(`[veckans-finans] kunde inte läsa ${path}, visar Översåld utan nyhetskontroll:`, err);
+    return new Map();
+  }
 }
 
 /** Insynsförsäljning utan dålig nyhet (data/insider/cases.json), eller null. En trasig fil visas inte. */

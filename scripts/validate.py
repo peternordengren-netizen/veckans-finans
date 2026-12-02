@@ -1132,7 +1132,8 @@ def _check_oversald(c: dict, where: str, expected: list[str], res: Result) -> No
         res.errors.append(f"{where}: bekräftelserna (Översåld med bekräftelse) ska vara {sorted(oversald.CONFIRMATIONS)}")
         return
     if o["confirmed"] != oversald.confirmed(conf):
-        res.errors.append(f"{where}: \"bekräftad\" stämmer inte med bekräftelserna (Översåld med bekräftelse)")
+        res.errors.append(f"{where}: \"bekräftad\" stämmer inte med bekräftelserna (Översåld med bekräftelse: "
+                          f"vändning och minst en övrig)")
     labels = oversald.labels(o["state"], conf)
     if sorted(o["labels"]) != sorted(labels):
         res.errors.append(f"{where}: etiketten (Översåld med bekräftelse) stämmer inte med bekräftelserna")

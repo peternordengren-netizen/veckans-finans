@@ -401,12 +401,14 @@ def build(bars: dict, instruments: dict, today: date, results_dir: Path | None =
             "period": {"start": os_first.isoformat(), "end": days[-1].isoformat()},
             "horizons": list(oversald.HISTORY_HORIZONS),
             "periods": sum(len(k) for _, _, k in os_cases),
+            "confirmed": sum(x["confirmed"] is not None for _, _, k in os_cases for x in k),
             "groups": oversald.history_outcomes(os_cases, idx),
             "texts": dict(oversald.HISTORY_GROUPS),
             "note": "Ett fall per översåld period och bolag (RSI(2) under 10 eller RSI(14) under 30 de 5 senaste dagarna "
-                    "och kurs över 200 MA), mätt från den första dagen bekräftelsen var uppfylld. Nyhetskontrollen saknas "
-                    "bakåt och prövas inte, så \"bekräftad\" kräver två av de fyra övriga. Andelen = andelen som gick "
-                    "bättre än index. Dagens bevakningslista (överlevnadsbias), fallen överlappar i tid, utan courtage.",
+                    "och kurs över 200 MA). Bekräftad = vändning (krav) och minst en av stöd, lägre omsättning efter "
+                    "botten och divergens, mätt från den första dagen båda var uppfyllda. Claudes nyhetskontroll saknas "
+                    "bakåt och prövas inte. Andelen = andelen som gick bättre än index. Dagens bevakningslista "
+                    "(överlevnadsbias), fallen överlappar i tid, utan courtage.",
         },
         # Rekyl efter Bollingerutbrott: hur ofta 2R nåddes före stoppet (rekylens lägsta low) och tvärtom.
         "bbrekyl": {
