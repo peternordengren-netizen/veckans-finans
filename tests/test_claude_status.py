@@ -108,3 +108,29 @@ def test_utloggad_skriver_status_och_notis_hogst_var_tredje_timme(tmp_path, caps
 def test_kvotstopp_ar_ingen_utloggning():
     assert not claude_status.is_auth_error(LIMIT) and claude_status.is_limit(LIMIT)
     assert claude_status.is_auth_error(AUTH) and not claude_status.is_auth_error(OK)
+
+
+
+def test_paminnelse_sju_dagar_innan_inloggningen_gar_ut(tmp_path):
+    from datetime import timedelta
+
+    f = tmp_path / "status" / "claude-login.json"
+    auth = {"loggedIn": True, "authMethod": "claude.ai", "loginExpiresAt": "2027-01-08T09:21:26.394Z"}
+    # Mer än 7 dagar kvar: ingen påminnelse, men utgången sparas.
+    assert claude_status.login_check(auth, datetime(2026, 12, 12, 10, 0, tzinfo=TZ), f) == (0, [])
+    assert json.loads(f.read_text(encoding="utf-8"))["expires_at"] == "2027-01-08T09:21:26+00:00"
+    # 7 dagar kvar: påminnelse och notis, men bara en notis per dag.
+    day = datetime(2027, 1, 1, 10, 30, tzinfo=TZ)
+    code, lines = claude_status.login_check(auth, day, f)
+    assert code == claude_status.EXIT_LOGIN_SOON
+    assert lines == ["Claudes inloggning går ut 8/1 10:21 (om 7 dagar) – kör claude auth login", "NOTIFY"]
+    assert claude_status.login_check(auth, day + timedelta(hours=8), f)[1] == [lines[0]]
+    assert claude_status.login_check(auth, day + timedelta(days=1), f)[1][-1] == "NOTIFY"
+    assert "i morgon" in claude_status.login_check(auth, datetime(2027, 1, 7, 9, 0, tzinfo=TZ), f)[1][0]
+    # Ny inloggning: långt kvar igen, ingen påminnelse.
+    renewed = {**auth, "loginExpiresAt": "2027-02-05T09:00:00Z"}
+    assert claude_status.login_check(renewed, datetime(2027, 1, 7, 9, 0, tzinfo=TZ), f) == (0, [])
+    # Utloggad eller oläsbart svar: ingen påminnelse här (utloggningen har egen varning).
+    assert claude_status.login_check({"loggedIn": False, "loginExpiresAt": None}, day, f) == (0, [])
+    assert claude_status.login_check(None, day, f) == (0, [])
+    assert json.loads(f.read_text(encoding="utf-8"))["expires_at"] is None

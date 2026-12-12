@@ -55,6 +55,22 @@ export function claudeAuthWarning(since: string, now: Date): string {
 }
 
 /**
+ * Påminnelse de sista warnDays dagarna innan Claudes inloggning går ut (data/status/claude-login.json):
+ * "Claudes inloggning går ut 8 jan. 10:21 (om 3 dagar) – kör claude auth login". Tom sträng när det är längre kvar.
+ */
+export function claudeLoginWarning(expiresAt: string, now: Date, warnDays = 7): string {
+  const e = new Date(expiresAt);
+  if (e.getTime() - now.getTime() > warnDays * 86_400_000) return "";
+  const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", ...opts }).format(d);
+  const dayKey = (d: Date) => fmt(d, { year: "numeric", month: "2-digit", day: "2-digit" });
+  const days = Math.round((Date.parse(dayKey(e)) - Date.parse(dayKey(now))) / 86_400_000);
+  const left = days <= 0 ? (e < now ? "har gått ut" : "i dag") : days === 1 ? "i morgon" : `om ${days} dagar`;
+  const when = `${fmt(e, { day: "numeric", month: "short" })} ${fmt(e, { hour: "2-digit", minute: "2-digit" })}`;
+  return `Claudes inloggning går ut ${when} (${left}) – kör claude auth login`;
+}
+
+/**
  * Varning när ett Claude-steg stoppats av användningsgränsen (data/status/claude-limit.json):
  * "Claudes användningsgräns nådd – försöker igen efter 08:00", med datum om återställningen inte är i dag.
  * resetAt null: tiden gick inte att läsa ut ur Claudes svar.

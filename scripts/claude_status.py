@@ -12,11 +12,18 @@ Sidan visar då en gul varning överst ("Claude utloggad – kör claude auth lo
 högst var NOTIFY_HOURS:e timme, så att PowerShell-skriptet visar en Windows-notis direkt (claude_limit.ps1). En
 körning där Claude svarat tar bort statusfilen.
 
+Inloggningens utgång (sedan 2026-12-12): "login" läser loginExpiresAt ur `claude auth status` och skriver
+data/status/claude-login.json. Sidan visar en gul påminnelse de sista LOGIN_WARN_DAYS (7) dagarna ("Claudes inloggning
+går ut … – kör claude auth login"), och login skriver "NOTIFY" högst en gång per dag de dagarna, så att
+morgon- och kvällskörningen visar en Windows-notis (claude_limit.ps1 Test-ClaudeLogin).
+
 Användning (från PowerShell-skripten):
     python scripts/claude_status.py check <claude.json> --kalla "veckosammanfattning 2026-W43"
         exit 0 = inget stopp (statusfilerna tas bort om Claude faktiskt körde), 3 = användningsgräns nådd:
         skriver "Claudes användningsgräns nådd – försöker igen efter 08:00" och "RESET_AT <iso>",
         4 = utloggad: skriver AUTH_MESSAGE och (högst var NOTIFY_HOURS:e timme) "NOTIFY"
+    python scripts/claude_status.py login        # inloggningens utgång: exit 0 = mer än 7 dagar kvar (eller
+        utloggad, som hanteras av check), 5 = högst 7 dagar kvar: skriver påminnelsen och ev. "NOTIFY"
     python scripts/claude_status.py status       # för hälsokontrollen
 """
 
@@ -33,6 +40,9 @@ from zoneinfo import ZoneInfo
 ROOT = Path(__file__).resolve().parent.parent
 STATUS_FILE = ROOT / "data" / "status" / "claude-limit.json"
 AUTH_FILE = ROOT / "data" / "status" / "claude-auth.json"
+LOGIN_FILE = ROOT / "data" / "status" / "claude-login.json"
+LOGIN_WARN_DAYS = 7
+EXIT_LOGIN_SOON = 5
 EXIT_AUTH = 4
 NOTIFY_HOURS = 3
 AUTH_MESSAGE = "Claude utloggad – kör claude auth login"
@@ -111,6 +121,59 @@ def auth_failed(result: dict, source: str, now: datetime, auth_file: Path = AUTH
     return notify
 
 
+def login_message(expires: datetime, now: datetime) -> str:
+    """"Claudes inloggning går ut 8/1 10:21 (om 3 dagar) – kör claude auth login"."""
+    e = expires.astimezone(STOCKHOLM)
+    days = (e.date() - now.astimezone(STOCKHOLM).date()).days
+    left = "i dag" if days <= 0 else "i morgon" if days == 1 else f"om {days} dagar"
+    return f"Claudes inloggning går ut {e.day}/{e.month} {e:%H:%M} ({left}) – kör claude auth login"
+
+
+def login_check(auth: dict | None, now: datetime, login_file: Path = LOGIN_FILE) -> tuple[int, list[str]]:
+    """Inloggningens utgång ur `claude auth status` (auth = dess JSON, None om den inte gick att läsa). Skriver
+    login_file; (EXIT_LOGIN_SOON, [påminnelse, ev. "NOTIFY"]) de sista LOGIN_WARN_DAYS dagarna, annars (0, [])."""
+    old = {}
+    if login_file.exists():
+        try:
+            old = json.loads(login_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+    expires = None
+    if auth and auth.get("loggedIn") and auth.get("loginExpiresAt"):
+        expires = datetime.fromisoformat(str(auth["loginExpiresAt"]).replace("Z", "+00:00"))
+    soon = expires is not None and expires - now <= timedelta(days=LOGIN_WARN_DAYS)
+    today = now.astimezone(STOCKHOLM).date().isoformat()
+    notify = soon and old.get("notified_on") != today
+    login_file.parent.mkdir(parents=True, exist_ok=True)
+    login_file.write_text(json.dumps({
+        "checked_at": now.isoformat(timespec="seconds"),
+        "logged_in": bool(auth and auth.get("loggedIn")),
+        "expires_at": expires.isoformat(timespec="seconds") if expires else None,
+        "warn_days": LOGIN_WARN_DAYS,
+        "notified_on": today if notify else old.get("notified_on"),
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if not soon:
+        return 0, []
+    return EXIT_LOGIN_SOON, [login_message(expires, now)] + (["NOTIFY"] if notify else [])
+
+
+def read_auth_status() -> dict | None:
+    """`claude auth status` (JSON); None om CLI:n saknas eller svaret inte går att läsa. Exit 1 = utloggad, men JSON
+    skrivs ändå."""
+    import shutil
+    import subprocess
+
+    exe = Path.home() / ".local" / "bin" / "claude.exe"
+    cmd = str(exe) if exe.exists() else shutil.which("claude")
+    if not cmd:
+        return None
+    try:
+        out = subprocess.run([cmd, "auth", "status"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        return json.loads(out.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def limit_message(reset: datetime | None, now: datetime) -> str:
     """"Claudes användningsgräns nådd – försöker igen efter 08:00" (med datum om det inte är i dag)."""
     if reset is None:
@@ -178,10 +241,16 @@ def main(argv: list[str] | None = None, now: datetime | None = None) -> int:
     c.add_argument("json_path", type=Path)
     c.add_argument("--kalla", default="claude")
     sub.add_parser("status")
+    sub.add_parser("login")
     args = p.parse_args(argv)
     now = now or datetime.now(STOCKHOLM)
     if args.cmd == "check":
         return check(args.json_path, args.kalla, now)
+    if args.cmd == "login":
+        code, lines = login_check(read_auth_status(), now)
+        for line in lines:
+            print(line)
+        return code
     print(status(now))
     print(auth_status())
     return 0

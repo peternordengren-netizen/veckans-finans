@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { claudeAuthWarning, claudeLimitWarning, isoWeek, missingWeekWarning, previousWeek } from "../src/lib/weekCheck.ts";
+import { claudeAuthWarning, claudeLimitWarning, claudeLoginWarning, isoWeek, missingWeekWarning, previousWeek } from "../src/lib/weekCheck.ts";
 
 test("varning när Claudes användningsgräns nåtts", () => {
   const monday = new Date("2026-10-26T06:31:00Z"); // 07:31 svensk tid (vintertid)
@@ -42,4 +42,14 @@ test("varning när Claude är utloggad", () => {
   assert.equal(claudeAuthWarning("2026-12-08T08:13:18+01:00", now),
     "Claude utloggad sedan 8 dec. 08:13 – kör claude auth login. Claude-stegen (rapportutfall, bedömningar, sammanfattningar) körs inte tills dess.");
   assert.match(claudeAuthWarning("2026-12-10T08:13:00+01:00", now), /^Claude utloggad sedan i dag 08:13 – kör claude auth login/);
+});
+
+test("påminnelse innan Claudes inloggning går ut", () => {
+  const exp = "2027-01-08T09:21:26Z";
+  assert.equal(claudeLoginWarning(exp, new Date("2026-12-12T10:00:00+01:00")), "");
+  assert.equal(claudeLoginWarning(exp, new Date("2027-01-01T11:00:00+01:00")),
+    "Claudes inloggning går ut 8 jan. 10:21 (om 7 dagar) – kör claude auth login");
+  assert.match(claudeLoginWarning(exp, new Date("2027-01-07T09:00:00+01:00")), /\(i morgon\)/);
+  assert.match(claudeLoginWarning(exp, new Date("2027-01-08T08:00:00+01:00")), /\(i dag\)/);
+  assert.match(claudeLoginWarning(exp, new Date("2027-01-09T08:00:00+01:00")), /\(har gått ut\)/);
 });

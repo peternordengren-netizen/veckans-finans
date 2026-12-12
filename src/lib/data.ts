@@ -87,6 +87,21 @@ export function loadClaudeAuth(): { since: string; source: string } | null {
   }
 }
 
+/**
+ * När Claudes inloggning går ut (loginExpiresAt ur `claude auth status`, scripts/claude_status.py login skriver
+ * data/status/claude-login.json), eller null.
+ */
+export function loadClaudeLogin(): { expiresAt: string; warnDays: number } | null {
+  const path = join(DATA, "status", "claude-login.json");
+  if (!existsSync(path)) return null;
+  try {
+    const raw = readJson<{ expires_at: string | null; warn_days?: number }>(path);
+    return raw.expires_at ? { expiresAt: raw.expires_at, warnDays: raw.warn_days ?? 7 } : null;
+  } catch {
+    return null;
+  }
+}
+
 // Swing (scripts/swing.py, schema/swing.schema.json) och historiken per etikett (scripts/swing_history.py).
 const SWING_DIR = IS_MOCK ? join(DATA, "mock", "swing") : join(DATA, "swing");
 export interface SwingRow {

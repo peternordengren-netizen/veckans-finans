@@ -8,6 +8,9 @@
 #   data/status/claude-auth.json (sidan visar en gul varning). Raden "NOTIFY" (högst var tredje timme) ger direkt en
 #   Windows-notis "Claude utloggad – kör claude auth login" (Show-ClaudeAuthToast). Test-ClaudeLimit returnerar då
 #   Auth = $true; skripten fortsätter som förut.
+# - Test-ClaudeLogin (sedan 2026-12-12, anropas av run_morning.ps1 och run_evening.ps1): claude_status.py login läser
+#   loginExpiresAt ur `claude auth status`; de sista 7 dagarna visas en Windows-notis (högst en per dag) och
+#   påminnelsen returneras för loggen. Sidan visar samma påminnelse i gult (data/status/claude-login.json).
 # - Register-ClaudeRetry: registrerar (eller ersätter) en engångsuppgift fem minuter efter
 #   återställningen som kör samma skript igen, så att "försöker igen efter <tid>" stämmer även om
 #   ingen inloggning eller upplåsning sker. Samma inställningar som de andra uppgifterna: dold,
@@ -32,8 +35,25 @@ function Test-ClaudeLimit([string]$JsonOut, [string]$Source) {
 }
 
 function Show-ClaudeAuthToast([string]$Source) {
-    # Windows-notis direkt när en schemalagd Claude-körning stoppats av inloggningen (samma sätt som
-    # run_bollinger.ps1: Windows PowerShells eget app-id). Fel här stoppar aldrig körningen.
+    # Windows-notis direkt när en schemalagd Claude-körning stoppats av inloggningen.
+    Show-ClaudeToast "Claude utloggad – kör claude auth login" "De schemalagda Claude-stegen stoppas tills du loggat in igen ($Source)."
+}
+
+function Test-ClaudeLogin {
+    # Påminnelse de sista 7 dagarna före inloggningens utgång: notis (högst en per dag) och rader för loggen.
+    $lines = @(& cmd.exe /c ".venv\Scripts\python.exe scripts\claude_status.py login 2>&1")
+    $code = $LASTEXITCODE
+    $text = @($lines | Where-Object { $_ -ne "NOTIFY" })
+    if ($lines -contains "NOTIFY") {
+        Show-ClaudeToast "Claudes inloggning går ut snart – kör claude auth login" ($text -join " ")
+    }
+    if ($code -eq 5) { return $text }
+    return @()
+}
+
+function Show-ClaudeToast([string]$Title, [string]$Body) {
+    # Windows-notis på samma sätt som run_bollinger.ps1 (Windows PowerShells eget app-id). Fel här stoppar aldrig
+    # körningen.
     try {
         [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
         [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
@@ -42,8 +62,8 @@ function Show-ClaudeAuthToast([string]$Source) {
 <toast activationType="protocol" launch="http://localhost:4321/veckans-finans/">
   <visual>
     <binding template="ToastGeneric">
-      <text>$(& $esc "Claude utloggad – kör claude auth login")</text>
-      <text>$(& $esc "De schemalagda Claude-stegen stoppas tills du loggat in igen ($Source).")</text>
+      <text>$(& $esc $Title)</text>
+      <text>$(& $esc $Body)</text>
     </binding>
   </visual>
 </toast>
@@ -54,7 +74,7 @@ function Show-ClaudeAuthToast([string]$Source) {
         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show(
             [Windows.UI.Notifications.ToastNotification]::new($doc))
     } catch {
-        Write-Output "Notisen om utloggningen kunde inte visas: $_"
+        Write-Output "Notisen kunde inte visas: $_"
     }
 }
 

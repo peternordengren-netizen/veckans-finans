@@ -3,7 +3,7 @@
  * Grundlayout: färgtokens för ljust/mörkt läge, typografi, varning om saknad vecka och sidfot
  * med ansvarsfriskrivning.
  */
-import { listWeeks, loadClaudeAuth, loadClaudeLimit } from "../lib/data";
+import { listWeeks, loadClaudeAuth, loadClaudeLimit, loadClaudeLogin } from "../lib/data";
 
 interface Props {
   title: string;
@@ -16,6 +16,8 @@ const latestWeek = import.meta.env.MODE === "mock" ? undefined : (listWeeks()[0]
 const claudeLimit = import.meta.env.MODE === "mock" ? null : loadClaudeLimit();
 // Claude utloggad i de schemalagda körningarna (data/status/claude-auth.json): den varningen går före de andra.
 const claudeAuth = import.meta.env.MODE === "mock" ? null : loadClaudeAuth();
+// När Claudes inloggning går ut (data/status/claude-login.json): påminnelse de sista 7 dagarna, räknad i webbläsaren.
+const claudeLogin = import.meta.env.MODE === "mock" ? null : loadClaudeLogin();
 ---
 
 <!doctype html>
@@ -33,7 +35,9 @@ const claudeAuth = import.meta.env.MODE === "mock" ? null : loadClaudeAuth();
       latestWeek !== undefined && (
         <div class="missing-week" role="alert" data-latest-week={latestWeek}
           data-claude-limit={claudeLimit ? (claudeLimit.resetAt ?? "") : undefined}
-          data-claude-auth={claudeAuth ? claudeAuth.since : undefined} hidden>
+          data-claude-auth={claudeAuth ? claudeAuth.since : undefined}
+          data-claude-login={claudeLogin ? claudeLogin.expiresAt : undefined}
+          data-claude-login-days={claudeLogin ? String(claudeLogin.warnDays) : undefined} hidden>
           <div class="wrap" />
         </div>
       )
@@ -54,18 +58,21 @@ const claudeAuth = import.meta.env.MODE === "mock" ? null : loadClaudeAuth();
 </html>
 
 <script>
-  import { claudeAuthWarning, claudeLimitWarning, missingWeekWarning } from "../lib/weekCheck";
+  import { claudeAuthWarning, claudeLimitWarning, claudeLoginWarning, missingWeekWarning } from "../lib/weekCheck";
 
   const banner = document.querySelector<HTMLElement>(".missing-week");
   if (banner) {
     const limit = banner.dataset.claudeLimit;
     const auth = banner.dataset.claudeAuth;
+    const login = banner.dataset.claudeLogin;
+    // Utloggad går före allt, sedan användningsgränsen, påminnelsen om inloggningen och saknad vecka.
+    const loginWarning = login ? claudeLoginWarning(login, new Date(), Number(banner.dataset.claudeLoginDays) || 7) : "";
     const warning =
       auth
         ? claudeAuthWarning(auth, new Date())
         : limit !== undefined
           ? claudeLimitWarning(limit || null, new Date())
-          : missingWeekWarning(banner.dataset.latestWeek || null, new Date());
+          : loginWarning || missingWeekWarning(banner.dataset.latestWeek || null, new Date());
     if (warning) {
       banner.querySelector(".wrap")!.textContent = warning;
       banner.hidden = false;

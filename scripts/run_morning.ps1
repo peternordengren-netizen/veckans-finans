@@ -89,6 +89,15 @@ try {
     }
 } catch [System.Threading.AbandonedMutexException] { }
 
+# Claudes inloggning: påminnelse (notis och rad i loggen) de sista 7 dagarna före utgången, vid varje utlösare
+# (notisen högst en gång per dag; scripts/claude_limit.ps1 Test-ClaudeLogin). Fel här stoppar aldrig morgonflödet.
+try {
+    . (Join-Path $PSScriptRoot "claude_limit.ps1")
+    Test-ClaudeLogin | ForEach-Object { Log $_ } | Out-Null
+} catch {
+    Log "Påminnelsen om Claudes inloggning kunde inte kontrolleras: $_" | Out-Null
+}
+
 function ResultsComplete {
     # Resultatfilen finns och saknar inga omgångar eller rapporter (en underkänd rapport listas i
     # "rejected"; ett nytt försök gör då bara om den).

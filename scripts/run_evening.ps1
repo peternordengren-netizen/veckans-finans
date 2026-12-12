@@ -44,6 +44,14 @@ $check = & cmd.exe /c "$Py scripts\morning.py --kvall-klar 2>nul"
 if ($LASTEXITCODE -eq 0) { Write-Output "Kvällens bygge är redan klart ($check) - inget att göra."; exit 0 }
 
 Log "Kvällsbygge startar"
+# Claudes inloggning: påminnelse de sista 7 dagarna före utgången (scripts/claude_limit.ps1 Test-ClaudeLogin). Fel
+# här stoppar aldrig kvällsbygget.
+try {
+    . (Join-Path $PSScriptRoot "claude_limit.ps1")
+    Test-ClaudeLogin | ForEach-Object { Log $_ }
+} catch {
+    Log "Påminnelsen om Claudes inloggning kunde inte kontrolleras: $_"
+}
 & cmd.exe /c "$Py scripts\morning.py --kvall 2>&1" | ForEach-Object { Log "  $_" }
 $code = $LASTEXITCODE
 Log ("morning.py --kvall: exit $code" + $(switch ($code) {
