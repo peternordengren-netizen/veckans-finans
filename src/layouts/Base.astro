@@ -3,7 +3,7 @@
  * Grundlayout: färgtokens för ljust/mörkt läge, typografi, varning om saknad vecka och sidfot
  * med ansvarsfriskrivning.
  */
-import { listWeeks, loadClaudeLimit } from "../lib/data";
+import { listWeeks, loadClaudeAuth, loadClaudeLimit } from "../lib/data";
 
 interface Props {
   title: string;
@@ -14,6 +14,8 @@ const { title, description = "Veckans finansnyheter sammanfattade per sektor och
 const latestWeek = import.meta.env.MODE === "mock" ? undefined : (listWeeks()[0] ?? "");
 // Claudes användningsgräns nådd i en körning (data/status/claude-limit.json): varningen säger det i stället.
 const claudeLimit = import.meta.env.MODE === "mock" ? null : loadClaudeLimit();
+// Claude utloggad i de schemalagda körningarna (data/status/claude-auth.json): den varningen går före de andra.
+const claudeAuth = import.meta.env.MODE === "mock" ? null : loadClaudeAuth();
 ---
 
 <!doctype html>
@@ -30,7 +32,8 @@ const claudeLimit = import.meta.env.MODE === "mock" ? null : loadClaudeLimit();
     {
       latestWeek !== undefined && (
         <div class="missing-week" role="alert" data-latest-week={latestWeek}
-          data-claude-limit={claudeLimit ? (claudeLimit.resetAt ?? "") : undefined} hidden>
+          data-claude-limit={claudeLimit ? (claudeLimit.resetAt ?? "") : undefined}
+          data-claude-auth={claudeAuth ? claudeAuth.since : undefined} hidden>
           <div class="wrap" />
         </div>
       )
@@ -51,15 +54,18 @@ const claudeLimit = import.meta.env.MODE === "mock" ? null : loadClaudeLimit();
 </html>
 
 <script>
-  import { claudeLimitWarning, missingWeekWarning } from "../lib/weekCheck";
+  import { claudeAuthWarning, claudeLimitWarning, missingWeekWarning } from "../lib/weekCheck";
 
   const banner = document.querySelector<HTMLElement>(".missing-week");
   if (banner) {
     const limit = banner.dataset.claudeLimit;
+    const auth = banner.dataset.claudeAuth;
     const warning =
-      limit !== undefined
-        ? claudeLimitWarning(limit || null, new Date())
-        : missingWeekWarning(banner.dataset.latestWeek || null, new Date());
+      auth
+        ? claudeAuthWarning(auth, new Date())
+        : limit !== undefined
+          ? claudeLimitWarning(limit || null, new Date())
+          : missingWeekWarning(banner.dataset.latestWeek || null, new Date());
     if (warning) {
       banner.querySelector(".wrap")!.textContent = warning;
       banner.hidden = false;

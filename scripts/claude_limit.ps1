@@ -4,6 +4,10 @@
 # - Test-ClaudeLimit: läser Claudes JSON-svar med scripts/claude_status.py. Vid "usage_limit_reached"
 #   returneras texten att logga och återställningstiden; statusfilen data/status/claude-limit.json
 #   (som sidan visar) skrivs av claude_status.py.
+# - Utloggad (sedan 2026-12-12): claude_status.py svarar med exit 4 vid ett inloggningsfel och skriver
+#   data/status/claude-auth.json (sidan visar en gul varning). Raden "NOTIFY" (högst var tredje timme) ger direkt en
+#   Windows-notis "Claude utloggad – kör claude auth login" (Show-ClaudeAuthToast). Test-ClaudeLimit returnerar då
+#   Auth = $true; skripten fortsätter som förut.
 # - Register-ClaudeRetry: registrerar (eller ersätter) en engångsuppgift fem minuter efter
 #   återställningen som kör samma skript igen, så att "försöker igen efter <tid>" stämmer även om
 #   ingen inloggning eller upplåsning sker. Samma inställningar som de andra uppgifterna: dold,
@@ -13,13 +17,45 @@ $LimitMarkerSuffix = "räknas inte som försök (Claudes användningsgräns)"
 
 function Test-ClaudeLimit([string]$JsonOut, [string]$Source) {
     $lines = @(& cmd.exe /c ".venv\Scripts\python.exe scripts\claude_status.py check `"$JsonOut`" --kalla `"$Source`" 2>&1")
-    $limit = $LASTEXITCODE -eq 3
+    $code = $LASTEXITCODE
+    $limit = $code -eq 3
     $reset = $null
+    $notify = $false
     $text = @()
     foreach ($l in $lines) {
-        if ($l -match '^RESET_AT (.+)$') { $reset = [DateTimeOffset]::Parse($Matches[1]) } else { $text += $l }
+        if ($l -match '^RESET_AT (.+)$') { $reset = [DateTimeOffset]::Parse($Matches[1]) }
+        elseif ($l -eq 'NOTIFY') { $notify = $true }
+        else { $text += $l }
     }
-    [pscustomobject]@{ Limit = $limit; Lines = $text; ResetAt = $reset }
+    if ($code -eq 4 -and $notify) { Show-ClaudeAuthToast $Source }
+    [pscustomobject]@{ Limit = $limit; Auth = ($code -eq 4); Lines = $text; ResetAt = $reset }
+}
+
+function Show-ClaudeAuthToast([string]$Source) {
+    # Windows-notis direkt när en schemalagd Claude-körning stoppats av inloggningen (samma sätt som
+    # run_bollinger.ps1: Windows PowerShells eget app-id). Fel här stoppar aldrig körningen.
+    try {
+        [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+        [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+        $esc = { param($t) [Security.SecurityElement]::Escape($t) }
+        $xml = @"
+<toast activationType="protocol" launch="http://localhost:4321/veckans-finans/">
+  <visual>
+    <binding template="ToastGeneric">
+      <text>$(& $esc "Claude utloggad – kör claude auth login")</text>
+      <text>$(& $esc "De schemalagda Claude-stegen stoppas tills du loggat in igen ($Source).")</text>
+    </binding>
+  </visual>
+</toast>
+"@
+        $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+        $doc.LoadXml($xml)
+        $appId = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show(
+            [Windows.UI.Notifications.ToastNotification]::new($doc))
+    } catch {
+        Write-Output "Notisen om utloggningen kunde inte visas: $_"
+    }
 }
 
 function Register-ClaudeRetry([string]$TaskName, [string]$Script, [string]$ScriptArgs, $ResetAt) {

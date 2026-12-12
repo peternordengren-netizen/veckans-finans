@@ -72,6 +72,21 @@ export function loadClaudeLimit(): { resetAt: string | null; source: string } | 
   }
 }
 
+/**
+ * Claude utloggad i de schemalagda körningarna (scripts/claude_status.py skriver data/status/claude-auth.json och tar
+ * bort den när Claude kört igen), eller null.
+ */
+export function loadClaudeAuth(): { since: string; source: string } | null {
+  const path = join(DATA, "status", "claude-auth.json");
+  if (!existsSync(path)) return null;
+  try {
+    const raw = readJson<{ since: string; source: string }>(path);
+    return { since: raw.since, source: raw.source };
+  } catch {
+    return null;
+  }
+}
+
 // Swing (scripts/swing.py, schema/swing.schema.json) och historiken per etikett (scripts/swing_history.py).
 const SWING_DIR = IS_MOCK ? join(DATA, "mock", "swing") : join(DATA, "swing");
 export interface SwingRow {

@@ -69,3 +69,42 @@ def test_halsokontrollens_kvotrad(tmp_path):
     assert state == health_check.UNKNOWN and "kvotstopp" in detail and "1 körningar" in detail
     status.write_text(json.dumps({"hit_at": "x", "reset_at": None, "source": "test"}), encoding="utf-8")
     assert health_check.quota_row(now, logs, status)[1] == health_check.FAIL
+
+
+# Svaret när inloggningen gått ut (2026-12-08, förkortat).
+AUTH = {"type": "result", "is_error": True, "num_turns": 1, "api_error_status": None, "terminal_reason": "api_error",
+        "result": "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth "
+                  "login` to sign in again", "duration_ms": 309, "usage": {"output_tokens": 0}, "total_cost_usd": 0}
+
+
+def test_utloggad_skriver_status_och_notis_hogst_var_tredje_timme(tmp_path, capsys):
+    from datetime import timedelta
+
+    limit = tmp_path / "status" / "claude-limit.json"
+    auth = tmp_path / "status" / "claude-auth.json"
+    out = tmp_path / "events.json"
+    out.write_text(json.dumps(AUTH), encoding="utf-8")
+    assert claude_status.check(out, "Händelser 2026-12-09", NOW, limit, auth) == claude_status.EXIT_AUTH
+    assert capsys.readouterr().out.splitlines() == [claude_status.AUTH_MESSAGE, "NOTIFY"]
+    s = json.loads(auth.read_text(encoding="utf-8"))
+    assert s["since"] == s["notified_at"] == NOW.isoformat(timespec="seconds") and s["source"] == "Händelser 2026-12-09"
+    assert not limit.exists()  # inget kvotstopp
+    # En timme senare: ingen ny notis, men senast uppdateras och "sedan" står kvar.
+    later = NOW + timedelta(hours=1)
+    assert claude_status.check(out, "Översåld", later, limit, auth) == claude_status.EXIT_AUTH
+    assert capsys.readouterr().out.splitlines() == [claude_status.AUTH_MESSAGE]
+    s2 = json.loads(auth.read_text(encoding="utf-8"))
+    assert s2["since"] == s["since"] and s2["last_at"] == later.isoformat(timespec="seconds")
+    # Efter tre timmar: notis igen.
+    assert claude_status.check(out, "Översåld", NOW + timedelta(hours=3), limit, auth) == claude_status.EXIT_AUTH
+    assert "NOTIFY" in capsys.readouterr().out
+    assert "UTLOGGAD" in claude_status.auth_status(auth)
+    # En lyckad körning tar bort utloggningen.
+    out.write_text(json.dumps(OK), encoding="utf-8")
+    assert claude_status.check(out, "Översåld", NOW + timedelta(hours=4), limit, auth) == 0
+    assert not auth.exists() and "inloggad" in claude_status.auth_status(auth)
+
+
+def test_kvotstopp_ar_ingen_utloggning():
+    assert not claude_status.is_auth_error(LIMIT) and claude_status.is_limit(LIMIT)
+    assert claude_status.is_auth_error(AUTH) and not claude_status.is_auth_error(OK)

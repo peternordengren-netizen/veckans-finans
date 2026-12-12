@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { claudeLimitWarning, isoWeek, missingWeekWarning, previousWeek } from "../src/lib/weekCheck.ts";
+import { claudeAuthWarning, claudeLimitWarning, isoWeek, missingWeekWarning, previousWeek } from "../src/lib/weekCheck.ts";
 
 test("varning när Claudes användningsgräns nåtts", () => {
   const monday = new Date("2026-10-26T06:31:00Z"); // 07:31 svensk tid (vintertid)
@@ -35,4 +35,11 @@ test("varning när senaste veckan är äldre än förra veckan", () => {
   assert.equal(missingWeekWarning(null, monday), "Vecka 42 saknas – se logs/weekly/");
   // Under veckan efter (onsdag) gäller samma förväntan.
   assert.equal(missingWeekWarning("2026-W42", new Date("2026-10-21T12:00:00Z")), null);
+});
+
+test("varning när Claude är utloggad", () => {
+  const now = new Date("2026-12-10T09:00:00+01:00");
+  assert.equal(claudeAuthWarning("2026-12-08T08:13:18+01:00", now),
+    "Claude utloggad sedan 8 dec. 08:13 – kör claude auth login. Claude-stegen (rapportutfall, bedömningar, sammanfattningar) körs inte tills dess.");
+  assert.match(claudeAuthWarning("2026-12-10T08:13:00+01:00", now), /^Claude utloggad sedan i dag 08:13 – kör claude auth login/);
 });

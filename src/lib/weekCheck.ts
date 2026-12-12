@@ -40,6 +40,21 @@ export function missingWeekWarning(latest: string | null, now: Date): string | n
 }
 
 /**
+ * Varning när Claude är utloggad i de schemalagda körningarna (data/status/claude-auth.json):
+ * "Claude utloggad sedan 8 dec. 08:13 – kör claude auth login. Claude-stegen körs inte tills dess."
+ */
+export function claudeAuthWarning(since: string, now: Date): string {
+  const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm", ...opts }).format(d);
+  const s = new Date(since);
+  const time = fmt(s, { hour: "2-digit", minute: "2-digit" });
+  const sameDay = fmt(s, { dateStyle: "short" }) === fmt(now, { dateStyle: "short" });
+  const when = sameDay ? `i dag ${time}` : `${fmt(s, { day: "numeric", month: "short" })} ${time}`;
+  return `Claude utloggad sedan ${when} – kör claude auth login. Claude-stegen (rapportutfall, bedömningar, ` +
+    `sammanfattningar) körs inte tills dess.`;
+}
+
+/**
  * Varning när ett Claude-steg stoppats av användningsgränsen (data/status/claude-limit.json):
  * "Claudes användningsgräns nådd – försöker igen efter 08:00", med datum om återställningen inte är i dag.
  * resetAt null: tiden gick inte att läsa ut ur Claudes svar.
